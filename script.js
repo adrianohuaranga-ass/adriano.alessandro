@@ -55,6 +55,21 @@ const severityClasses = [
   { key: "severidad moderada", label: "Severidad moderada", color: "#e58b48" },
   { key: "severidad alta", label: "Severidad alta", color: "#c85c54" },
 ];
+const hotspotIconSvg = `
+  <svg viewBox="0 0 24 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
+    <path
+      d="M12 1C9.4 5.9 5 8.7 5 15.9c0 6.7 3.1 11.1 7 11.1s7-4.4 7-11.1C19 9 14.3 5.7 12 1Z"
+      fill="#ed542f"
+      stroke="#712b21"
+      stroke-width="1.5"
+      stroke-linejoin="round"
+    />
+    <path
+      d="M12 14c-1.5 2-3 3.1-3 5.4 0 2.2 1.3 3.8 3 3.8s3-1.6 3-3.8c0-2.2-1.5-3.4-3-5.4Z"
+      fill="#ffd166"
+    />
+  </svg>
+`;
 const severityYears = ["2019", "2022", "2024", "2026"];
 const severityState = Object.fromEntries(
   severityYears.map((year) => [year, { stats: null, error: null }]),
@@ -483,15 +498,18 @@ async function loadFirmsHotspots() {
       {
         pointToLayer: (feature, latlng) => {
           const frp = Number(feature.properties?.frp);
-          const radius = Number.isFinite(frp)
-            ? Math.min(9, Math.max(4, 3.5 + Math.sqrt(Math.max(frp, 0)) * 0.45))
-            : 5;
-          return L.circleMarker(latlng, {
-            radius,
-            color: "#7d2e25",
-            weight: 1,
-            fillColor: "#e44d3a",
-            fillOpacity: 0.9,
+          const size = Number.isFinite(frp)
+            ? Math.min(28, Math.max(19, 17 + Math.sqrt(Math.max(frp, 0)) * 0.6))
+            : 20;
+          const width = Math.round(size * 0.8);
+          return L.marker(latlng, {
+            icon: L.divIcon({
+              className: "hotspot-div-icon",
+              html: `<span class="hotspot-marker">${hotspotIconSvg}</span>`,
+              iconSize: [width, size],
+              iconAnchor: [Math.round(width / 2), Math.round(size * 0.9)],
+              popupAnchor: [0, -Math.round(size * 0.9)],
+            }),
           });
         },
         onEachFeature: (feature, layer) => {
