@@ -1,0 +1,806 @@
+const map = L.map("map", {
+  zoomControl: false,
+  scrollWheelZoom: true,
+  preferCanvas: true,
+}).setView([-13.5, -71.97], 6);
+
+L.control.zoom({ position: "topright" }).addTo(map);
+
+const baseMaps = {
+  osm: L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+  }),
+  light: L.tileLayer(
+    "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png",
+    {
+      maxZoom: 20,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    },
+  ),
+};
+
+let activeBaseMap = baseMaps.osm.addTo(map);
+let cuscoLayer;
+let districtsLayer;
+let cuscoBounds;
+let cuscoGeometries = [];
+
+const status = document.getElementById("map-status-text");
+const statusContainer = document.querySelector(".map-status");
+const cuscoToggle = document.getElementById("cusco-toggle");
+const districtsToggle = document.getElementById("districts-toggle");
+const firmsToggle = document.getElementById("firms-toggle");
+const firmsSourceSelect = document.getElementById("firms-source");
+const firmsDaysSelect = document.getElementById("firms-days");
+const firmsRefreshButton = document.getElementById("firms-refresh");
+const firmsStatus = document.getElementById("firms-status");
+const coordinates = document.getElementById("coordinates");
+const basemapSelect = document.getElementById("basemap-select");
+const layerLoadErrors = [];
+const yearInputs = document.querySelectorAll('input[name="severity-year"]');
+const localFirmsProxyUrl = ["localhost", "127.0.0.1"].includes(
+  window.location.hostname,
+)
+  ? `${window.location.protocol}//${window.location.hostname}:8787`
+  : "";
+const firmsProxyUrl = String(
+  window.CUSCO_FIRMS_PROXY_URL || localFirmsProxyUrl,
+).replace(/\/+$/, "");
+const firmsRefreshInterval = 15 * 60 * 1000;
+const severityClasses = [
+  { key: "no quemado", label: "No quemado", color: "#98a49b" },
+  { key: "severidad baja", label: "Severidad baja", color: "#d7bc5c" },
+  { key: "severidad moderada", label: "Severidad moderada", color: "#e58b48" },
+  { key: "severidad alta", label: "Severidad alta", color: "#c85c54" },
+];
+const severityYears = ["2019", "2022", "2024", "2026"];
+const severityState = Object.fromEntries(
+  severityYears.map((year) => [year, { stats: null, error: null }]),
+);
+let activeSeverityYear = "2026";
+let activeSeverityLayer;
+let severityRequestController;
+let severityLoadId = 0;
+let firmsLayer;
+let firmsRequestController;
+let firmsRequestId = 0;
+let firmsRefreshTimer;
+let selectedDistrict;
+let selectedDistrictLabel;
+let cuscoDistrictKeys = new Set();
+const cuscoDistrictProperties = new Map();
+let resolveDistrictsReady;
+const districtsReady = new Promise((resolve) => {
+  resolveDistrictsReady = resolve;
+});
+let resolveCuscoReady;
+const cuscoReady = new Promise((resolve) => {
+  resolveCuscoReady = resolve;
+});
+
+function showFeatureDetails(properties, type) {
+  const isDistrict = type === "district";
+  document.getElementById("feature-type").textContent = isDistrict
+    ? "DISTRITO"
+    : "DEPARTAMENTO";
+  document.getElementById("feature-name").textContent = isDistrict
+    ? properties.DISTRITO || "Distrito"
+    : properties.DEPARTAMEN || properties.name || "Cusco";
+  document.getElementById("feature-detail-label").textContent = isDistrict
+    ? "Provincia"
+    : "Capital";
+  document.getElementById("feature-capital").textContent = isDistrict
+    ? properties.PROVINCIA || "No disponible"
+    : properties.CAPITAL || "No disponible";
+  document.getElementById("feature-source").textContent =
+    properties.FUENTE || "No disponible";
+}
+
+function setStatus(message, isError) {
+  status.textContent = message;
+  statusContainer.classList.toggle("is-error", isError);
+}
+
+function refreshStatus() {
+  if (layerLoadErrors.length > 0) {
+    setStatus(layerLoadErrors.join(" · "), true);
+    return;
+  }
+
+  if (!cuscoLayer || !districtsLayer) {
+    setStatus("Cargando Cartografía Base…", false);
+    return;
+  }
+
+  const activeState = severityState[activeSeverityYear];
+  if (activeState.error) {
+    setStatus(
+      `No se pudo cargar el modelo de severidad ${activeSeverityYear}`,
+      true,
+    );
+    return;
+  }
+  if (!activeState.stats) {
+    setStatus(`Cargando Modelo de Severidad ${activeSeverityYear}…`, false);
+    return;
+  }
+
+  const visibleLayers = [];
+  if (cuscoToggle.checked) visibleLayers.push("Cusco");
+  if (districtsToggle.checked) visibleLayers.push("Distritos");
+  if (activeSeverityLayer) {
+    visibleLayers.push(`Modelo ${activeSeverityYear}`);
+  }
+  if (firmsToggle.checked && firmsLayer) {
+    visibleLayers.push("Focos FIRMS");
+  }
+  setStatus(
+    visibleLayers.length > 0
+      ? `Cartografía Base · ${visibleLayers.join(" + ")}`
+      : "Cartografía Base oculta",
+    false,
+  );
+}
+
+function normalizeText(value) {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
+function pointInRing(longitude, latitude, ring) {
+  let inside = false;
+  for (let index = 0, previous = ring.length - 1; index < ring.length; previous = index, index += 1) {
+    const [currentLongitude, currentLatitude] = ring[index];
+    const [previousLongitude, previousLatitude] = ring[previous];
+    const crossesLatitude =
+      (currentLatitude > latitude) !== (previousLatitude > latitude);
+    if (
+      crossesLatitude &&
+      longitude <
+        ((previousLongitude - currentLongitude) *
+          (latitude - currentLatitude)) /
+          (previousLatitude - currentLatitude) +
+          currentLongitude
+    ) {
+      inside = !inside;
+    }
+  }
+  return inside;
+}
+
+function pointInPolygon(longitude, latitude, rings) {
+  return (
+    rings.length > 0 &&
+    pointInRing(longitude, latitude, rings[0]) &&
+    !rings.slice(1).some((ring) => pointInRing(longitude, latitude, ring))
+  );
+}
+
+function pointInCusco(longitude, latitude) {
+  if (
+    !cuscoBounds ||
+    !cuscoBounds.contains([latitude, longitude])
+  ) {
+    return false;
+  }
+
+  return cuscoGeometries.some((geometry) => {
+    if (geometry.type === "Polygon") {
+      return pointInPolygon(longitude, latitude, geometry.coordinates);
+    }
+    if (geometry.type === "MultiPolygon") {
+      return geometry.coordinates.some((polygon) =>
+        pointInPolygon(longitude, latitude, polygon),
+      );
+    }
+    return false;
+  });
+}
+
+function getSeverityClass(properties) {
+  const className =
+    properties.Clasificac ||
+    properties.Class_name ||
+    properties.Clase ||
+    properties.clase ||
+    "";
+  const normalized = normalizeText(className);
+  return severityClasses.find((item) => item.key === normalized);
+}
+
+function getAreaHectares(properties) {
+  const value = Number(properties.Area ?? properties.area_ha ?? properties.AREA_HA);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function buildDistrictStats(features) {
+  const areas = new Map();
+  const geometryFallbacks = new Set();
+  for (const feature of features) {
+    const properties = feature.properties || {};
+    const districtKey = normalizeText(properties.DISTRITO);
+    const severityClass = getSeverityClass(properties);
+    if (!districtKey || !cuscoDistrictKeys.has(districtKey) || !severityClass) {
+      continue;
+    }
+
+    if (!areas.has(districtKey)) {
+      areas.set(districtKey, new Map());
+    }
+    const districtStats = areas.get(districtKey);
+    districtStats.set(
+      severityClass.key,
+      (districtStats.get(severityClass.key) || 0) +
+        getAreaHectares(properties),
+    );
+    if (properties.areaSource === "geometry") {
+      geometryFallbacks.add(districtKey);
+    }
+  }
+  return { areas, geometryFallbacks };
+}
+
+function formatArea(value) {
+  return new Intl.NumberFormat("es-PE", {
+    maximumFractionDigits: 2,
+  }).format(value);
+}
+
+function updateSelectedDistrict(properties) {
+  selectedDistrict = normalizeText(properties.DISTRITO);
+  selectedDistrictLabel = properties.DISTRITO || "Distrito seleccionado";
+  showFeatureDetails(
+    cuscoDistrictProperties.get(selectedDistrict) || properties,
+    "district",
+  );
+  renderSeverityChart();
+}
+
+function renderSeverityChart() {
+  const chartMessage = document.getElementById("chart-message");
+  const chartCard = document.getElementById("chart-card");
+  const state = severityState[activeSeverityYear];
+  document.getElementById("chart-year").textContent = activeSeverityYear;
+
+  if (!selectedDistrict) {
+    chartCard.hidden = true;
+    chartMessage.hidden = false;
+    chartMessage.textContent =
+      "Selecciona un distrito del mapa para ver el área por clase (ha).";
+    return;
+  }
+
+  if (!state.stats) {
+    chartCard.hidden = true;
+    chartMessage.hidden = false;
+    chartMessage.textContent = state.error
+      ? `No se pudieron cargar las estadísticas de ${activeSeverityYear}.`
+      : `Cargando estadísticas de ${activeSeverityYear}…`;
+    return;
+  }
+
+  const districtStats = state.stats.areas.get(selectedDistrict);
+  const values = severityClasses.map((item) => ({
+    ...item,
+    area: districtStats?.get(item.key) || 0,
+  }));
+  const total = values.reduce((sum, item) => sum + item.area, 0);
+
+  if (total <= 0) {
+    chartCard.hidden = true;
+    chartMessage.hidden = false;
+    chartMessage.textContent =
+      `No hay áreas mayores que 0 ha para ${selectedDistrictLabel} en ${activeSeverityYear}.`;
+    return;
+  }
+
+  chartCard.hidden = false;
+  chartMessage.hidden = true;
+  document.getElementById("chart-district").textContent =
+    selectedDistrictLabel;
+  document.getElementById("chart-total").textContent = formatArea(total);
+  const chartNote = document.getElementById("chart-note");
+  chartNote.hidden = !state.stats.geometryFallbacks.has(selectedDistrict);
+  chartNote.textContent =
+    "Algunas áreas se calcularon desde la geometría porque el campo del archivo estaba en cero.";
+
+  const svg = document.getElementById("severity-chart");
+  svg.replaceChildren();
+  const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+  title.textContent =
+    `Área por clase de severidad para ${selectedDistrictLabel}, ${activeSeverityYear}`;
+  svg.append(title);
+
+  let startAngle = -Math.PI / 2;
+  for (const item of values) {
+    if (item.area <= 0) continue;
+
+    const sliceAngle = (item.area / total) * Math.PI * 2;
+    if (sliceAngle >= Math.PI * 2 - 0.0001) {
+      const circle = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "circle",
+      );
+      circle.setAttribute("class", "chart-segment");
+      circle.setAttribute("cx", "60");
+      circle.setAttribute("cy", "60");
+      circle.setAttribute("r", "52");
+      circle.setAttribute("fill", item.color);
+      svg.append(circle);
+    } else {
+      const endAngle = startAngle + sliceAngle;
+      const startX = 60 + 52 * Math.cos(startAngle);
+      const startY = 60 + 52 * Math.sin(startAngle);
+      const endX = 60 + 52 * Math.cos(endAngle);
+      const endY = 60 + 52 * Math.sin(endAngle);
+      const largeArc = sliceAngle > Math.PI ? 1 : 0;
+      const path = document.createElementNS(
+        "http://www.w3.org/2000/svg",
+        "path",
+      );
+      path.setAttribute("class", "chart-segment");
+      path.setAttribute(
+        "d",
+        `M 60 60 L ${startX} ${startY} A 52 52 0 ${largeArc} 1 ${endX} ${endY} Z`,
+      );
+      path.setAttribute("fill", item.color);
+      svg.append(path);
+      startAngle = endAngle;
+    }
+  }
+
+  const legend = document.getElementById("chart-legend");
+  legend.replaceChildren();
+  for (const item of values) {
+    const row = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.style.backgroundColor = item.color;
+    const label = document.createElement("span");
+    label.textContent = item.label;
+    const amount = document.createElement("strong");
+    amount.textContent = `${formatArea(item.area)} ha`;
+    row.append(swatch, label, amount);
+    legend.append(row);
+  }
+}
+
+function createPopup(properties, type) {
+  const isDistrict = type === "district";
+  const popup = document.createElement("div");
+  popup.className = "cusco-popup";
+
+  const name = document.createElement("strong");
+  name.textContent = isDistrict
+    ? properties.DISTRITO || "Distrito"
+    : properties.DEPARTAMEN || properties.name || "Cusco";
+  popup.append(name);
+
+  const capital = document.createElement("span");
+  capital.textContent = isDistrict
+    ? `Provincia: ${properties.PROVINCIA || "No disponible"}`
+    : `Capital: ${properties.CAPITAL || "No disponible"}`;
+  popup.append(capital);
+  return popup;
+}
+
+function createHotspotPopup(properties) {
+  const popup = document.createElement("div");
+  popup.className = "firms-popup";
+
+  const title = document.createElement("strong");
+  title.textContent = "Detección térmica NASA FIRMS";
+  popup.append(title);
+
+  const acquisitionTime = String(properties.acq_time || "").padStart(4, "0");
+  const timeLabel = acquisitionTime
+    ? `${acquisitionTime.slice(0, 2)}:${acquisitionTime.slice(2, 4)} UTC`
+    : "No disponible";
+  const rows = [
+    ["Fecha y hora", `${properties.acq_date || "No disponible"} ${timeLabel}`],
+    ["Satélite", properties.satellite || "No disponible"],
+    ["Confianza", properties.confidence || "No disponible"],
+    [
+      "Potencia radiativa",
+      properties.frp === null ? "No disponible" : `${properties.frp} MW`,
+    ],
+    [
+      "Brillo",
+      properties.brightness === null
+        ? "No disponible"
+        : `${properties.brightness} K`,
+    ],
+  ];
+
+  for (const [label, value] of rows) {
+    const row = document.createElement("span");
+    row.textContent = `${label}: ${value}`;
+    popup.append(row);
+  }
+  return popup;
+}
+
+function setFirmsStatus(message, isError = false) {
+  firmsStatus.textContent = message;
+  firmsStatus.classList.toggle("is-error", isError);
+}
+
+async function loadFirmsHotspots() {
+  if (!firmsToggle.checked) return;
+  if (!firmsProxyUrl) {
+    setFirmsStatus(
+      "Configura la URL del Cloudflare Worker en firms-config.js.",
+      true,
+    );
+    return;
+  }
+
+  if (firmsRequestController) firmsRequestController.abort();
+  const requestId = ++firmsRequestId;
+  const controller = new AbortController();
+  firmsRequestController = controller;
+  firmsRefreshButton.disabled = true;
+  setFirmsStatus("Consultando detecciones recientes de NASA FIRMS…");
+
+  try {
+    await cuscoReady;
+    if (!cuscoBounds?.isValid()) {
+      throw new Error("No se pudo cargar el límite del departamento de Cusco.");
+    }
+    const requestUrl = new URL("/api/hotspots", firmsProxyUrl);
+    requestUrl.searchParams.set("source", firmsSourceSelect.value);
+    requestUrl.searchParams.set("days", firmsDaysSelect.value);
+    const response = await fetch(requestUrl, {
+      signal: controller.signal,
+      cache: "no-store",
+    });
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error("El proxy FIRMS devolvió una respuesta inválida.");
+    }
+    if (!response.ok) {
+      throw new Error(data.error || `Error HTTP ${response.status}`);
+    }
+    if (requestId !== firmsRequestId) return;
+
+    const features = (data.features || []).filter((feature) => {
+      const coordinates = feature.geometry?.coordinates;
+      return (
+        feature.geometry?.type === "Point" &&
+        Array.isArray(coordinates) &&
+        pointInCusco(coordinates[0], coordinates[1])
+      );
+    });
+    const nextLayer = L.geoJSON(
+      { type: "FeatureCollection", features },
+      {
+        pointToLayer: (feature, latlng) => {
+          const frp = Number(feature.properties?.frp);
+          const radius = Number.isFinite(frp)
+            ? Math.min(9, Math.max(4, 3.5 + Math.sqrt(Math.max(frp, 0)) * 0.45))
+            : 5;
+          return L.circleMarker(latlng, {
+            radius,
+            color: "#7d2e25",
+            weight: 1,
+            fillColor: "#e44d3a",
+            fillOpacity: 0.9,
+          });
+        },
+        onEachFeature: (feature, layer) => {
+          layer.bindPopup(createHotspotPopup(feature.properties || {}));
+        },
+      },
+    );
+
+    if (requestId !== firmsRequestId) return;
+    if (firmsLayer) map.removeLayer(firmsLayer);
+    firmsLayer = nextLayer.addTo(map);
+    reorderOverlays();
+
+    const retrievedAt = new Date(data.metadata?.retrievedAt || Date.now());
+    const formattedTime = new Intl.DateTimeFormat("es-PE", {
+      dateStyle: "short",
+      timeStyle: "short",
+      timeZone: "UTC",
+    }).format(retrievedAt);
+    setFirmsStatus(
+      `${features.length} detecciones dentro de Cusco. Consulta: ${formattedTime} UTC; actualización automática cada 15 min.`,
+    );
+    refreshStatus();
+  } catch (error) {
+    if (error.name === "AbortError" || requestId !== firmsRequestId) return;
+    console.error("Error al consultar los focos de NASA FIRMS:", error);
+    const message =
+      error instanceof TypeError
+        ? "No se pudo conectar con el proxy FIRMS. Comprueba que esté desplegado y que la URL esté configurada."
+        : error instanceof Error
+          ? error.message
+          : "Error inesperado al consultar NASA FIRMS.";
+    setFirmsStatus(
+      `No se pudieron cargar las detecciones: ${message}`,
+      true,
+    );
+  } finally {
+    if (requestId === firmsRequestId) {
+      firmsRefreshButton.disabled = false;
+      firmsRequestController = null;
+    }
+  }
+}
+
+function reorderOverlays() {
+  if (cuscoLayer) {
+    cuscoLayer.eachLayer((layer) => layer.bringToBack());
+  }
+  if (districtsLayer) {
+    districtsLayer.eachLayer((layer) => layer.bringToFront());
+  }
+  if (activeSeverityLayer) {
+    activeSeverityLayer.eachLayer((layer) => layer.bringToFront());
+  }
+  if (firmsLayer) {
+    firmsLayer.eachLayer((layer) => layer.bringToFront());
+  }
+}
+
+map.on("mousemove", (event) => {
+  coordinates.textContent = `${event.latlng.lat.toFixed(4)}, ${event.latlng.lng.toFixed(4)}`;
+});
+
+document.getElementById("zoom-cusco").addEventListener("click", () => {
+  if (cuscoBounds) {
+    map.fitBounds(cuscoBounds, { padding: [28, 28] });
+  }
+});
+
+function bindDistrictSelection(layer, properties) {
+  const districtProperties =
+    cuscoDistrictProperties.get(normalizeText(properties.DISTRITO)) ||
+    properties;
+  layer.bindPopup(createPopup(districtProperties, "district"));
+  layer.on("click", () => updateSelectedDistrict(properties));
+}
+
+cuscoToggle.addEventListener("change", () => {
+  if (cuscoLayer) {
+    if (cuscoToggle.checked) {
+      cuscoLayer.addTo(map);
+    } else {
+      map.removeLayer(cuscoLayer);
+    }
+  }
+  reorderOverlays();
+  refreshStatus();
+});
+
+districtsToggle.addEventListener("change", () => {
+  if (districtsLayer) {
+    if (districtsToggle.checked) {
+      districtsLayer.addTo(map);
+    } else {
+      map.removeLayer(districtsLayer);
+    }
+  }
+  reorderOverlays();
+  refreshStatus();
+});
+
+basemapSelect.addEventListener("change", () => {
+  map.removeLayer(activeBaseMap);
+  activeBaseMap = baseMaps[basemapSelect.value];
+  activeBaseMap.addTo(map);
+});
+
+firmsToggle.addEventListener("change", () => {
+  if (firmsToggle.checked) {
+    firmsRefreshButton.disabled = false;
+    loadFirmsHotspots();
+    clearInterval(firmsRefreshTimer);
+    firmsRefreshTimer = setInterval(() => {
+      if (document.visibilityState === "visible") loadFirmsHotspots();
+    }, firmsRefreshInterval);
+  } else {
+    firmsRequestId += 1;
+    if (firmsRequestController) firmsRequestController.abort();
+    firmsRequestController = null;
+    firmsRefreshButton.disabled = true;
+    clearInterval(firmsRefreshTimer);
+    if (firmsLayer) map.removeLayer(firmsLayer);
+    firmsLayer = null;
+    setFirmsStatus("Activa la capa para consultar FIRMS.");
+    reorderOverlays();
+    refreshStatus();
+  }
+});
+
+firmsRefreshButton.addEventListener("click", loadFirmsHotspots);
+firmsSourceSelect.addEventListener("change", () => {
+  if (firmsToggle.checked) loadFirmsHotspots();
+});
+firmsDaysSelect.addEventListener("change", () => {
+  if (firmsToggle.checked) loadFirmsHotspots();
+});
+
+for (const input of yearInputs) {
+  input.addEventListener("change", () => {
+    if (input.checked) loadSeverityYear(input.value);
+  });
+}
+
+async function fetchGeoJSON(path, signal) {
+  const response = await fetch(path, { signal });
+  if (!response.ok) {
+    throw new Error(`Error HTTP ${response.status}`);
+  }
+  return response.json();
+}
+
+async function loadCusco() {
+  try {
+    const geojson = await fetchGeoJSON(
+      "data/Cartograf%C3%ADa_Base/Cusco/Cusco.geojson",
+    );
+    cuscoGeometries = geojson.features
+      .map((feature) => feature.geometry)
+      .filter(Boolean);
+    cuscoLayer = L.geoJSON(geojson, {
+      style: {
+        color: "#39775c",
+        weight: 2,
+        opacity: 0.95,
+        fillColor: "#71a982",
+        fillOpacity: 0.3,
+      },
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        layer.bindPopup(createPopup(properties, "department"));
+        layer.on("click", () => showFeatureDetails(properties, "department"));
+      },
+    });
+
+    cuscoBounds = cuscoLayer.getBounds();
+    if (!cuscoBounds.isValid()) {
+      throw new Error("El GeoJSON de Cusco no contiene una geometría válida.");
+    }
+
+    if (cuscoToggle.checked) cuscoLayer.addTo(map);
+    map.fitBounds(cuscoBounds, { padding: [28, 28] });
+    showFeatureDetails(geojson.features[0]?.properties || {}, "department");
+    reorderOverlays();
+    refreshStatus();
+  } catch (error) {
+    console.error("Error al cargar la cartografía de Cusco:", error);
+    cuscoToggle.disabled = true;
+    layerLoadErrors.push("No se pudo cargar Cusco");
+    refreshStatus();
+  }
+}
+
+async function loadDistricts() {
+  try {
+    const geojson = await fetchGeoJSON(
+      "data/Cartograf%C3%ADa_Base/Distritos/Distritos.geojson",
+    );
+    const cuscoDistricts = {
+      ...geojson,
+      features: geojson.features.filter(
+        (feature) =>
+          feature.properties?.DEPARTAMEN?.toUpperCase() === "CUSCO",
+      ),
+    };
+
+    if (cuscoDistricts.features.length === 0) {
+      throw new Error("El GeoJSON no contiene distritos de Cusco.");
+    }
+
+    document.getElementById("district-count").textContent =
+      cuscoDistricts.features.length;
+    districtsLayer = L.geoJSON(cuscoDistricts, {
+      style: {
+        color: "#9b794e",
+        weight: 1.2,
+        opacity: 0.9,
+        fillColor: "#e3e1d8",
+        fillOpacity: 1,
+      },
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        const districtKey = normalizeText(properties.DISTRITO);
+        cuscoDistrictKeys.add(districtKey);
+        cuscoDistrictProperties.set(districtKey, properties);
+        bindDistrictSelection(layer, properties);
+      },
+    });
+
+    if (districtsToggle.checked) districtsLayer.addTo(map);
+    reorderOverlays();
+    refreshStatus();
+  } catch (error) {
+    console.error("Error al cargar los distritos de Cusco:", error);
+    districtsToggle.disabled = true;
+    layerLoadErrors.push("No se pudieron cargar los distritos");
+    refreshStatus();
+  }
+}
+
+async function loadSeverityYear(year) {
+  activeSeverityYear = year;
+  const currentLoadId = ++severityLoadId;
+  if (severityRequestController) {
+    severityRequestController.abort();
+  }
+  if (activeSeverityLayer) {
+    map.removeLayer(activeSeverityLayer);
+    activeSeverityLayer = null;
+  }
+
+  const state = severityState[year];
+  state.stats = null;
+  state.error = null;
+  severityRequestController = new AbortController();
+  renderSeverityChart();
+  refreshStatus();
+
+  try {
+    await districtsReady;
+    if (currentLoadId !== severityLoadId) return;
+    const geojson = await fetchGeoJSON(
+      `data/Modelos_de_Severidad/${year}.geojson`,
+      severityRequestController.signal,
+    );
+    if (currentLoadId !== severityLoadId) return;
+
+    const stats = buildDistrictStats(geojson.features || []);
+    const severityLayer = L.geoJSON(geojson, {
+      filter: (feature) =>
+        cuscoDistrictKeys.has(
+          normalizeText(feature.properties?.DISTRITO),
+        ),
+      style: (feature) => {
+        const severityClass = getSeverityClass(feature.properties || {});
+        return {
+          color: severityClass?.color || "#68766d",
+          weight: 0.45,
+          opacity: 0.9,
+          fillColor: severityClass?.color || "#68766d",
+          fillOpacity: 1,
+        };
+      },
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        bindDistrictSelection(layer, properties);
+      },
+    });
+
+    if (currentLoadId !== severityLoadId) return;
+    state.stats = stats;
+    activeSeverityLayer = severityLayer.addTo(map);
+    reorderOverlays();
+    renderSeverityChart();
+    refreshStatus();
+  } catch (error) {
+    if (error.name === "AbortError" || currentLoadId !== severityLoadId) {
+      return;
+    }
+    console.error(`Error al cargar el modelo de severidad ${year}:`, error);
+    state.error = error;
+    refreshStatus();
+    renderSeverityChart();
+  }
+}
+
+loadCusco().finally(() => {
+  resolveCuscoReady();
+});
+loadDistricts().finally(() => {
+  resolveDistrictsReady();
+  loadSeverityYear(activeSeverityYear);
+});

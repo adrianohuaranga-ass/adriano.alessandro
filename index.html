@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="es">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#f5f7f4">
+    <meta
+      name="description"
+      content="Geovisor del departamento de Cusco con cartografía base interactiva."
+    >
+    <title>Geovisor | Departamento de Cusco</title>
+    <link rel="preconnect" href="https://unpkg.com">
+    <link
+      rel="stylesheet"
+      href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin=""
+    >
+    <link rel="stylesheet" href="style.css">
+    <script
+      src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin=""
+      defer
+    ></script>
+    <script src="firms-config.js" defer></script>
+    <script src="script.js" defer></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#" aria-label="Geovisor Cusco, inicio">
+        <span class="brand-mark" aria-hidden="true">C</span>
+        <span class="brand-copy">
+          <strong>GEOVISOR</strong>
+          <span>CARTOGRAFÍA TERRITORIAL</span>
+        </span>
+      </a>
+      <div class="topbar-location">
+        <span class="location-dot" aria-hidden="true"></span>
+        PERÚ <span class="location-divider">/</span> CUSCO
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="sidebar" aria-label="Información y capas del mapa">
+        <div class="sidebar-heading">
+          <p class="eyebrow">VISOR TERRITORIAL</p>
+          <h1>Departamento<br>de Cusco</h1>
+          <p class="intro">Explora el territorio y consulta la información del área de estudio.</p>
+        </div>
+
+        <section class="panel-section" aria-labelledby="layers-heading">
+          <div class="section-title">
+            <h2 id="layers-heading">Cartografía Base</h2>
+            <span class="section-count">02</span>
+          </div>
+          <label class="layer-row" for="cusco-toggle">
+            <input id="cusco-toggle" type="checkbox" checked>
+            <span class="layer-swatch cusco-swatch" aria-hidden="true"></span>
+            <span class="layer-label">
+              <strong>Cusco</strong>
+              <small>Departamento</small>
+            </span>
+            <span class="layer-status" aria-hidden="true"></span>
+          </label>
+          <label class="layer-row" for="districts-toggle">
+            <input id="districts-toggle" type="checkbox" checked>
+            <span class="layer-swatch districts-swatch" aria-hidden="true"></span>
+            <span class="layer-label">
+              <strong>Distritos</strong>
+              <small><span id="district-count">116</span> distritos de Cusco</small>
+            </span>
+            <span class="layer-status" aria-hidden="true"></span>
+          </label>
+        </section>
+
+        <section class="panel-section firms-section" aria-labelledby="hotspots-heading">
+          <div class="section-title">
+            <h2 id="hotspots-heading">Focos térmicos NASA FIRMS</h2>
+            <span class="section-count">NASA</span>
+          </div>
+          <label class="layer-row" for="firms-toggle">
+            <input id="firms-toggle" type="checkbox">
+            <span class="layer-swatch hotspot-swatch" aria-hidden="true"></span>
+            <span class="layer-label">
+              <strong>Detecciones recientes</strong>
+              <small>Focos satelitales de calor</small>
+            </span>
+            <span class="layer-status" aria-hidden="true"></span>
+          </label>
+          <div class="firms-controls">
+            <label class="firms-field" for="firms-source">
+              Sensor
+              <select id="firms-source">
+                <option value="VIIRS_NOAA21_NRT">VIIRS NOAA-21</option>
+                <option value="VIIRS_NOAA20_NRT">VIIRS NOAA-20</option>
+                <option value="VIIRS_SNPP_NRT" selected>VIIRS Suomi-NPP</option>
+                <option value="MODIS_NRT">MODIS Terra / Aqua</option>
+              </select>
+            </label>
+            <label class="firms-field" for="firms-days">
+              Periodo reciente
+              <select id="firms-days">
+                <option value="1" selected>Último día</option>
+                <option value="2">Últimos 2 días</option>
+                <option value="3">Últimos 3 días</option>
+                <option value="5">Últimos 5 días</option>
+              </select>
+            </label>
+            <button class="firms-refresh" id="firms-refresh" type="button" disabled>
+              Actualizar ahora
+            </button>
+            <p class="firms-status" id="firms-status" aria-live="polite">
+              Activa la capa para consultar FIRMS.
+            </p>
+            <p class="firms-disclaimer">
+              Datos satelitales near-real-time; un punto caliente no confirma por sí solo un incendio.
+            </p>
+            <a class="firms-source-link" href="https://firms.modaps.eosdis.nasa.gov/" target="_blank" rel="noreferrer">
+              Fuente: NASA FIRMS
+            </a>
+          </div>
+        </section>
+
+        <section class="panel-section model-section" aria-labelledby="models-heading">
+          <div class="section-title">
+            <h2 id="models-heading">Modelos de Severidad</h2>
+            <span class="section-count">04</span>
+          </div>
+          <div class="model-year-list" role="radiogroup" aria-label="Seleccionar año del modelo de severidad">
+            <label class="layer-row model-row" for="severity-2019">
+              <input id="severity-2019" type="radio" name="severity-year" value="2019">
+              <span class="year-dot" aria-hidden="true"></span>
+              <span class="layer-label"><strong>2019</strong><small>Modelo anual</small></span>
+            </label>
+            <label class="layer-row model-row" for="severity-2022">
+              <input id="severity-2022" type="radio" name="severity-year" value="2022">
+              <span class="year-dot" aria-hidden="true"></span>
+              <span class="layer-label"><strong>2022</strong><small>Modelo anual</small></span>
+            </label>
+            <label class="layer-row model-row" for="severity-2024">
+              <input id="severity-2024" type="radio" name="severity-year" value="2024">
+              <span class="year-dot" aria-hidden="true"></span>
+              <span class="layer-label"><strong>2024</strong><small>Modelo anual</small></span>
+            </label>
+            <label class="layer-row model-row" for="severity-2026">
+              <input id="severity-2026" type="radio" name="severity-year" value="2026" checked>
+              <span class="year-dot" aria-hidden="true"></span>
+              <span class="layer-label"><strong>2026</strong><small>Modelo anual</small></span>
+            </label>
+          </div>
+          <div class="severity-legend" aria-label="Leyenda de severidad y cobertura">
+            <span class="legend-item"><i class="legend-swatch unburned"></i>No quemado</span>
+            <span class="legend-item"><i class="legend-swatch low"></i>Severidad baja</span>
+            <span class="legend-item"><i class="legend-swatch moderate"></i>Severidad moderada</span>
+            <span class="legend-item"><i class="legend-swatch high"></i>Severidad alta</span>
+            <span class="legend-item"><i class="legend-swatch no-coverage"></i>Sin cobertura del modelo</span>
+          </div>
+        </section>
+
+        <section class="panel-section details-section" aria-labelledby="details-heading">
+          <div class="section-title">
+            <h2 id="details-heading">Área seleccionada</h2>
+          </div>
+          <div class="detail-card" id="feature-details" aria-live="polite">
+            <span class="detail-kicker" id="feature-type">DEPARTAMENTO</span>
+            <strong id="feature-name">Cusco</strong>
+            <div class="detail-divider"></div>
+            <div class="detail-row">
+              <span id="feature-detail-label">Capital</span>
+              <span id="feature-capital">Cusco</span>
+            </div>
+            <div class="detail-row">
+              <span>Fuente</span>
+              <span id="feature-source">INEI</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel-section statistics-section" aria-labelledby="statistics-heading">
+          <div class="section-title">
+            <h2 id="statistics-heading">Área por severidad</h2>
+          </div>
+          <p class="chart-message" id="chart-message">Selecciona un distrito del mapa para ver el área por clase (ha).</p>
+          <div class="chart-card" id="chart-card" hidden>
+            <div class="chart-heading">
+              <strong id="chart-district">Distrito</strong>
+              <span id="chart-year">2026</span>
+            </div>
+            <div class="chart-content">
+              <svg
+                id="severity-chart"
+                viewBox="0 0 120 120"
+                role="img"
+                aria-label="Gráfico circular del área por clase de severidad"
+              >
+                <circle cx="60" cy="60" r="52" fill="#edf1ee"></circle>
+              </svg>
+              <ul class="chart-legend" id="chart-legend"></ul>
+            </div>
+            <div class="chart-total">
+              <span>Total clasificado</span>
+              <strong><span id="chart-total">0</span> ha</strong>
+            </div>
+            <p class="chart-note" id="chart-note" hidden></p>
+          </div>
+        </section>
+
+        <div class="sidebar-footer">
+          <span class="footer-marker" aria-hidden="true"></span>
+          <span>Cartografía Base <span class="footer-slash">/</span> Cusco</span>
+        </div>
+      </aside>
+
+      <section class="map-area" aria-label="Mapa interactivo del departamento de Cusco">
+        <div class="map-toolbar">
+          <div class="map-title">
+            <span class="map-title-kicker">ÁREA DE ESTUDIO</span>
+            <strong>Cusco, Perú</strong>
+          </div>
+          <div class="map-actions">
+            <label class="basemap-select-label" for="basemap-select">Mapa base</label>
+            <select id="basemap-select" aria-label="Seleccionar mapa base">
+              <option value="osm">OpenStreetMap</option>
+              <option value="light">Claro (CARTO)</option>
+            </select>
+            <button class="zoom-button" id="zoom-cusco" type="button" title="Centrar mapa en Cusco">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M3.5 8V3.5H8M12 3.5h4.5V8M16.5 12v4.5H12M8 16.5H3.5V12"></path>
+                <circle cx="10" cy="10" r="3"></circle>
+              </svg>
+              <span>Centrar</span>
+            </button>
+          </div>
+        </div>
+        <div id="map" role="application" aria-label="Mapa de Cusco. Usa las teclas de flecha para desplazarte y más o menos para acercar o alejar."></div>
+        <div class="map-status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="map-status-text">Cargando cartografía…</span>
+        </div>
+        <div class="coordinate-readout" aria-label="Coordenadas del cursor">
+          <span id="coordinates">—, —</span>
+          <span class="coordinate-label">LAT / LON</span>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

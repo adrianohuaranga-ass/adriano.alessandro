@@ -1,0 +1,8 @@
+.dev.vars
+.wrangler/
+__pycache__/
+*.py[cod]
+/data/Año 2019/
+/data/Año 2022/
+/data/Año 2024/
+/data/Año 2026/

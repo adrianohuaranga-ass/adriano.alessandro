@@ -1,0 +1,6 @@
+name = "cusco-firms-proxy"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://adrianohuaranga-ass.github.io,http://localhost:8765,http://127.0.0.1:8765"
