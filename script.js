@@ -34,10 +34,14 @@ const districtsToggle = document.getElementById("districts-toggle");
 const firmsToggle = document.getElementById("firms-toggle");
 const firmsSourceSelect = document.getElementById("firms-source");
 const firmsDaysSelect = document.getElementById("firms-days");
+const firmsConfidenceSelect = document.getElementById("firms-confidence");
 const firmsRefreshButton = document.getElementById("firms-refresh");
 const firmsStatus = document.getElementById("firms-status");
 const coordinates = document.getElementById("coordinates");
 const basemapSelect = document.getElementById("basemap-select");
+const exportStatisticsButton = document.getElementById("export-statistics");
+const singleYearButton = document.getElementById("show-single-year");
+const yearComparisonButton = document.getElementById("show-year-comparison");
 const layerLoadErrors = [];
 const yearInputs = document.querySelectorAll('input[name="severity-year"]');
 const localFirmsProxyUrl = ["localhost", "127.0.0.1"].includes(
@@ -74,10 +78,15 @@ const severityYears = ["2019", "2022", "2024", "2026"];
 const severityState = Object.fromEntries(
   severityYears.map((year) => [year, { stats: null, error: null }]),
 );
+const severitySummaryState = Object.fromEntries(
+  severityYears.map((year) => [year, { stats: null, promise: null }]),
+);
 let activeSeverityYear = "2026";
+let activeStatisticsView = "single";
 let activeSeverityLayer;
 let severityRequestController;
 let severityLoadId = 0;
+let comparisonLoadId = 0;
 let firmsLayer;
 let firmsRequestController;
 let firmsRequestId = 0;
@@ -234,6 +243,35 @@ function getAreaHectares(properties) {
   return Number.isFinite(value) && value > 0 ? value : 0;
 }
 
+function getConfidenceCategory(confidence) {
+  const value = String(confidence ?? "").trim().toLowerCase();
+  if (["h", "high", "alta"].includes(value)) return "high";
+  if (["n", "nominal"].includes(value)) return "nominal";
+  if (["l", "low", "baja"].includes(value)) return "low";
+
+  const numericConfidence = Number(value.replace(/%$/, ""));
+  if (value && Number.isFinite(numericConfidence)) {
+    if (numericConfidence >= 80) return "high";
+    if (numericConfidence >= 30) return "nominal";
+    return "low";
+  }
+  return "unknown";
+}
+
+function formatConfidence(confidence) {
+  const labels = {
+    high: "Alta",
+    nominal: "Nominal",
+    low: "Baja",
+    unknown: "No disponible",
+  };
+  const category = getConfidenceCategory(confidence);
+  const rawValue = String(confidence ?? "").trim();
+  return category === "unknown"
+    ? rawValue || labels.unknown
+    : `${labels[category]}${rawValue ? ` (${rawValue})` : ""}`;
+}
+
 function buildDistrictStats(features) {
   const areas = new Map();
   const geometryFallbacks = new Set();
@@ -274,12 +312,17 @@ function updateSelectedDistrict(properties) {
     cuscoDistrictProperties.get(selectedDistrict) || properties,
     "district",
   );
-  renderSeverityChart();
+  if (activeStatisticsView === "comparison") {
+    selectStatisticsView("comparison");
+  } else {
+    renderStatisticsView();
+  }
 }
 
 function renderSeverityChart() {
   const chartMessage = document.getElementById("chart-message");
   const chartCard = document.getElementById("chart-card");
+  exportStatisticsButton.disabled = true;
   const state = severityState[activeSeverityYear];
   document.getElementById("chart-year").textContent = activeSeverityYear;
 
@@ -317,6 +360,7 @@ function renderSeverityChart() {
 
   chartCard.hidden = false;
   chartMessage.hidden = true;
+  exportStatisticsButton.disabled = false;
   document.getElementById("chart-district").textContent =
     selectedDistrictLabel;
   document.getElementById("chart-total").textContent = formatArea(total);
@@ -385,6 +429,296 @@ function renderSeverityChart() {
   }
 }
 
+function loadSeveritySummary(year) {
+  const state = severitySummaryState[year];
+  if (state.stats) return Promise.resolve(state.stats);
+  if (state.promise) return state.promise;
+
+  state.promise = fetchGeoJSON(
+    `data/Modelos_de_Severidad/estadisticas/${year}.json`,
+  )
+    .then((summary) => {
+      if (summary.year !== year || !summary.districts) {
+        throw new Error(`El resumen de estadísticas de ${year} no es válido.`);
+      }
+
+      const areas = new Map();
+      const geometryFallbacks = new Set();
+      for (const [districtKey, district] of Object.entries(summary.districts)) {
+        const districtAreas = new Map();
+        for (const item of severityClasses) {
+          const area = Number(district.areas?.[item.key] ?? 0);
+          if (!Number.isFinite(area) || area < 0) {
+            throw new Error(
+              `Área no válida en el resumen de ${year} para ${district.name}.`,
+            );
+          }
+          districtAreas.set(item.key, area);
+        }
+        areas.set(districtKey, districtAreas);
+        if (district.geometryFallback) geometryFallbacks.add(districtKey);
+      }
+
+      state.stats = { areas, geometryFallbacks };
+      return state.stats;
+    })
+    .catch((error) => {
+      state.promise = null;
+      throw error;
+    });
+
+  return state.promise;
+}
+
+function renderSeverityComparison() {
+  const card = document.getElementById("comparison-card");
+  const message = document.getElementById("comparison-message");
+  const bars = document.getElementById("year-comparison-bars");
+  const table = document.getElementById("comparison-table");
+  const note = document.getElementById("comparison-note");
+  exportStatisticsButton.disabled = true;
+  document.getElementById("chart-card").hidden = true;
+  document.getElementById("chart-message").hidden = true;
+
+  if (!selectedDistrict) {
+    card.hidden = false;
+    message.hidden = false;
+    message.textContent =
+      "Selecciona un distrito del mapa para comparar los modelos por año.";
+    return;
+  }
+
+  const missingYear = severityYears.find(
+    (year) => !severitySummaryState[year].stats,
+  );
+  if (missingYear) {
+    card.hidden = false;
+    message.hidden = false;
+    message.textContent = `Cargando estadísticas de ${missingYear}…`;
+    return;
+  }
+
+  const yearlyValues = severityYears.map((year) => {
+    const stats = severitySummaryState[year].stats;
+    const districtStats = stats.areas.get(selectedDistrict);
+    const values = severityClasses.map((item) => ({
+      ...item,
+      area: districtStats?.get(item.key) || 0,
+    }));
+    return {
+      year,
+      stats,
+      values,
+      total: values.reduce((sum, item) => sum + item.area, 0),
+    };
+  });
+  if (yearlyValues.every((item) => item.total <= 0)) {
+    card.hidden = false;
+    message.hidden = false;
+    message.textContent =
+      `No hay áreas clasificadas para ${selectedDistrictLabel} en los modelos disponibles.`;
+    return;
+  }
+
+  card.hidden = false;
+  message.hidden = true;
+  document.getElementById("comparison-district").textContent =
+    selectedDistrictLabel;
+  bars.replaceChildren();
+  for (const yearData of yearlyValues) {
+    const row = document.createElement("div");
+    row.className = "year-comparison-row";
+
+    const label = document.createElement("span");
+    label.className = "year-comparison-label";
+    label.textContent = yearData.year;
+
+    const track = document.createElement("div");
+    track.className = "year-comparison-track";
+    track.setAttribute("role", "img");
+    track.setAttribute(
+      "aria-label",
+      `${yearData.year}: ${formatArea(yearData.total)} hectáreas clasificadas`,
+    );
+    if (yearData.total > 0) {
+      for (const item of yearData.values) {
+        if (item.area <= 0) continue;
+        const segment = document.createElement("span");
+        segment.className = "year-comparison-segment";
+        segment.style.width = `${(item.area / yearData.total) * 100}%`;
+        segment.style.backgroundColor = item.color;
+        segment.title =
+          `${item.label}: ${formatArea(item.area)} ha ` +
+          `(${((item.area / yearData.total) * 100).toFixed(1)}%)`;
+        track.append(segment);
+      }
+    } else {
+      track.classList.add("is-empty");
+      track.textContent = "Sin datos";
+    }
+
+    const total = document.createElement("strong");
+    total.className = "year-comparison-total";
+    total.textContent = `${formatArea(yearData.total)} ha`;
+    row.append(label, track, total);
+    bars.append(row);
+  }
+
+  const header = document.createElement("thead");
+  const headerRow = document.createElement("tr");
+  const classHeader = document.createElement("th");
+  classHeader.scope = "col";
+  classHeader.textContent = "Clase";
+  headerRow.append(classHeader);
+  for (const { year } of yearlyValues) {
+    const cell = document.createElement("th");
+    cell.scope = "col";
+    cell.textContent = year;
+    headerRow.append(cell);
+  }
+  header.append(headerRow);
+
+  const body = document.createElement("tbody");
+  for (const item of severityClasses) {
+    const row = document.createElement("tr");
+    const label = document.createElement("th");
+    label.scope = "row";
+    label.textContent = item.label;
+    row.append(label);
+    for (const yearData of yearlyValues) {
+      const cell = document.createElement("td");
+      const value = yearData.values.find((entry) => entry.key === item.key);
+      cell.textContent = formatArea(value?.area || 0);
+      row.append(cell);
+    }
+    body.append(row);
+  }
+
+  const totalRow = document.createElement("tr");
+  totalRow.className = "comparison-total-row";
+  const totalLabel = document.createElement("th");
+  totalLabel.scope = "row";
+  totalLabel.textContent = "Total";
+  totalRow.append(totalLabel);
+  for (const yearData of yearlyValues) {
+    const cell = document.createElement("td");
+    cell.textContent = formatArea(yearData.total);
+    totalRow.append(cell);
+  }
+  body.append(totalRow);
+  table.replaceChildren(header, body);
+  note.hidden = !yearlyValues.some((yearData) =>
+    yearData.stats.geometryFallbacks.has(selectedDistrict),
+  );
+  note.textContent =
+    "Algunas áreas se calcularon desde la geometría porque el campo del archivo estaba en cero.";
+  message.hidden = true;
+  exportStatisticsButton.disabled = false;
+}
+
+function renderStatisticsView() {
+  const chartCard = document.getElementById("chart-card");
+  const comparisonCard = document.getElementById("comparison-card");
+  if (activeStatisticsView === "comparison") {
+    chartCard.hidden = true;
+    document.getElementById("chart-message").hidden = true;
+    comparisonCard.hidden = false;
+    renderSeverityComparison();
+    return;
+  }
+
+  comparisonCard.hidden = true;
+  document.getElementById("comparison-message").hidden = true;
+  renderSeverityChart();
+}
+
+async function selectStatisticsView(view) {
+  activeStatisticsView = view;
+  singleYearButton.setAttribute(
+    "aria-pressed",
+    String(view === "single"),
+  );
+  yearComparisonButton.setAttribute(
+    "aria-pressed",
+    String(view === "comparison"),
+  );
+  renderStatisticsView();
+
+  if (view !== "comparison" || !selectedDistrict) return;
+  const requestId = ++comparisonLoadId;
+  try {
+    await Promise.all(severityYears.map(loadSeveritySummary));
+    if (requestId === comparisonLoadId && activeStatisticsView === view) {
+      renderSeverityComparison();
+    }
+  } catch (error) {
+    if (requestId !== comparisonLoadId || activeStatisticsView !== view) return;
+    console.error("Error al cargar la comparación de severidad:", error);
+    const message = document.getElementById("comparison-message");
+    message.hidden = false;
+    message.textContent =
+      "No se pudo cargar la comparación de años. Inténtalo nuevamente.";
+    exportStatisticsButton.disabled = true;
+  }
+}
+
+function csvCell(value) {
+  return `"${String(value).replace(/"/g, '""')}"`;
+}
+
+function exportSeverityStatistics() {
+  if (!selectedDistrict) return;
+  const years =
+    activeStatisticsView === "comparison"
+      ? severityYears
+      : [activeSeverityYear];
+  const rows = [
+    ["Distrito", "Año", "Clase", "Área (ha)", "Porcentaje del total"],
+  ];
+
+  for (const year of years) {
+    const stats =
+      activeStatisticsView === "comparison"
+        ? severitySummaryState[year].stats
+        : severityState[year].stats;
+    if (!stats) continue;
+    const districtStats = stats.areas.get(selectedDistrict);
+    const values = severityClasses.map((item) => ({
+      ...item,
+      area: districtStats?.get(item.key) || 0,
+    }));
+    const total = values.reduce((sum, item) => sum + item.area, 0);
+    for (const item of values) {
+      rows.push([
+        selectedDistrictLabel,
+        year,
+        item.label,
+        item.area.toFixed(2),
+        total > 0 ? ((item.area / total) * 100).toFixed(2) : "0.00",
+      ]);
+    }
+    rows.push([
+      selectedDistrictLabel,
+      year,
+      "Total",
+      total.toFixed(2),
+      total > 0 ? "100.00" : "0.00",
+    ]);
+  }
+
+  const csv = `\uFEFF${rows.map((row) => row.map(csvCell).join(";")).join("\r\n")}`;
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  const districtSlug = normalizeText(selectedDistrictLabel).replace(/\s+/g, "-");
+  link.href = url;
+  link.download = `areas-severidad-${districtSlug}.csv`;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function createPopup(properties, type) {
   const isDistrict = type === "district";
   const popup = document.createElement("div");
@@ -419,14 +753,14 @@ function createHotspotPopup(properties) {
   const rows = [
     ["Fecha y hora", `${properties.acq_date || "No disponible"} ${timeLabel}`],
     ["Satélite", properties.satellite || "No disponible"],
-    ["Confianza", properties.confidence || "No disponible"],
+    ["Confianza", formatConfidence(properties.confidence)],
     [
       "Potencia radiativa",
-      properties.frp === null ? "No disponible" : `${properties.frp} MW`,
+      properties.frp == null ? "No disponible" : `${properties.frp} MW`,
     ],
     [
       "Brillo",
-      properties.brightness === null
+      properties.brightness == null
         ? "No disponible"
         : `${properties.brightness} K`,
     ],
@@ -486,7 +820,7 @@ async function loadFirmsHotspots() {
     }
     if (requestId !== firmsRequestId) return;
 
-    const features = (data.features || []).filter((feature) => {
+    const featuresInCusco = (data.features || []).filter((feature) => {
       const coordinates = feature.geometry?.coordinates;
       return (
         feature.geometry?.type === "Point" &&
@@ -494,6 +828,13 @@ async function loadFirmsHotspots() {
         pointInCusco(coordinates[0], coordinates[1])
       );
     });
+    const confidenceFilter = firmsConfidenceSelect.value;
+    const features = featuresInCusco.filter(
+      (feature) =>
+        confidenceFilter === "all" ||
+        getConfidenceCategory(feature.properties?.confidence) ===
+          confidenceFilter,
+    );
     const nextLayer = L.geoJSON(
       { type: "FeatureCollection", features },
       {
@@ -535,7 +876,11 @@ async function loadFirmsHotspots() {
       timeZone: "UTC",
     }).format(retrievedAt);
     setFirmsStatus(
-      `${features.length} detecciones dentro de Cusco. Consulta: ${formattedTime} UTC; actualización cada 15 min con la capa activa.`,
+      `${features.length}${
+        confidenceFilter === "all"
+          ? ""
+          : ` de ${featuresInCusco.length}`
+      } detecciones dentro de Cusco. Consulta: ${formattedTime} UTC; actualización cada 15 min con la capa activa.`,
     );
     refreshStatus();
   } catch (error) {
@@ -582,6 +927,18 @@ document.getElementById("zoom-cusco").addEventListener("click", () => {
   if (cuscoBounds) {
     map.fitBounds(cuscoBounds, { padding: [28, 28] });
   }
+});
+
+document.getElementById("print-map").addEventListener("click", () => {
+  window.print();
+});
+
+window.addEventListener("beforeprint", () => {
+  map.invalidateSize();
+});
+
+window.addEventListener("afterprint", () => {
+  map.invalidateSize();
 });
 
 function bindDistrictSelection(layer, properties) {
@@ -662,12 +1019,23 @@ firmsSourceSelect.addEventListener("change", () => {
 firmsDaysSelect.addEventListener("change", () => {
   if (firmsToggle.checked) loadFirmsHotspots();
 });
+firmsConfidenceSelect.addEventListener("change", () => {
+  if (firmsToggle.checked) loadFirmsHotspots();
+});
 
 for (const input of yearInputs) {
   input.addEventListener("change", () => {
     if (input.checked) loadSeverityYear(input.value);
   });
 }
+
+singleYearButton.addEventListener("click", () => {
+  selectStatisticsView("single");
+});
+yearComparisonButton.addEventListener("click", () => {
+  selectStatisticsView("comparison");
+});
+exportStatisticsButton.addEventListener("click", exportSeverityStatistics);
 
 async function fetchGeoJSON(path, signal) {
   const response = await fetch(path, { signal });
@@ -780,7 +1148,7 @@ async function loadSeverityYear(year) {
   state.stats = null;
   state.error = null;
   severityRequestController = new AbortController();
-  renderSeverityChart();
+  renderStatisticsView();
   refreshStatus();
 
   try {
@@ -818,7 +1186,7 @@ async function loadSeverityYear(year) {
     state.stats = stats;
     activeSeverityLayer = severityLayer.addTo(map);
     reorderOverlays();
-    renderSeverityChart();
+    renderStatisticsView();
     refreshStatus();
   } catch (error) {
     if (error.name === "AbortError" || currentLoadId !== severityLoadId) {
@@ -827,7 +1195,7 @@ async function loadSeverityYear(year) {
     console.error(`Error al cargar el modelo de severidad ${year}:`, error);
     state.error = error;
     refreshStatus();
-    renderSeverityChart();
+    renderStatisticsView();
   }
 }
 

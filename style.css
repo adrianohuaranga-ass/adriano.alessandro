@@ -372,6 +372,13 @@ p {
   color: #929b96;
 }
 
+.firms-filter-note {
+  margin: -2px 0 0;
+  color: #929b96;
+  font-size: 8px;
+  line-height: 1.4;
+}
+
 .firms-source-link {
   color: #39775c;
   text-decoration: none;
@@ -472,6 +479,34 @@ p {
   margin-top: 27px;
 }
 
+.statistics-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 5px;
+  margin-bottom: 10px;
+  padding: 3px;
+  border: 1px solid #e8ede9;
+  border-radius: 7px;
+  background: #f7f9f7;
+}
+
+.statistics-tabs button {
+  min-height: 31px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: #78827e;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.statistics-tabs button[aria-pressed="true"] {
+  background: #fff;
+  color: #2f725b;
+  box-shadow: 0 1px 3px rgba(37, 58, 46, 0.1);
+}
+
 .chart-message {
   margin: 0;
   color: #87918c;
@@ -486,8 +521,16 @@ p {
   background: #fbfcfb;
 }
 
-.chart-card[hidden] {
+.chart-card[hidden],
+.comparison-card[hidden] {
   display: none;
+}
+
+.comparison-card {
+  padding: 12px;
+  border: 1px solid #e8ede9;
+  border-radius: 8px;
+  background: #fbfcfb;
 }
 
 .chart-heading,
@@ -583,6 +626,118 @@ p {
   line-height: 1.45;
 }
 
+.year-comparison-bars {
+  display: grid;
+  gap: 9px;
+  margin: 14px 0 12px;
+}
+
+.year-comparison-row {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
+}
+
+.year-comparison-label {
+  color: #65726b;
+  font-size: 8px;
+  font-weight: 700;
+}
+
+.year-comparison-track {
+  display: flex;
+  height: 12px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: #edf1ee;
+}
+
+.year-comparison-track.is-empty {
+  align-items: center;
+  padding-left: 5px;
+  color: #8d9992;
+  font-size: 7px;
+}
+
+.year-comparison-segment {
+  height: 100%;
+}
+
+.year-comparison-total {
+  color: #526057;
+  font-size: 8px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.comparison-table-wrap {
+  overflow-x: auto;
+  border-top: 1px solid #e9edea;
+}
+
+.comparison-table {
+  width: 100%;
+  min-width: 260px;
+  border-collapse: collapse;
+  font-size: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.comparison-table th,
+.comparison-table td {
+  padding: 7px 4px;
+  border-bottom: 1px solid #edf0ed;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.comparison-table thead th {
+  color: #87918c;
+  font-weight: 700;
+}
+
+.comparison-table th:first-child {
+  max-width: 96px;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+}
+
+.comparison-table tbody th {
+  color: #647169;
+  font-weight: 500;
+}
+
+.comparison-table td {
+  color: #46534d;
+}
+
+.comparison-table .comparison-total-row th,
+.comparison-table .comparison-total-row td {
+  border-bottom: 0;
+  color: #35423c;
+  font-weight: 700;
+}
+
+.statistics-export {
+  width: 100%;
+  min-height: 34px;
+  margin-top: 9px;
+  border: 1px solid #dce5df;
+  border-radius: 6px;
+  background: #fff;
+  color: #39775c;
+  cursor: pointer;
+  font-size: 9px;
+  font-weight: 600;
+}
+
+.statistics-export:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
 .sidebar-footer {
   display: flex;
   align-items: center;
@@ -612,6 +767,7 @@ p {
   min-height: 58px;
   align-items: center;
   justify-content: space-between;
+  flex-wrap: wrap;
   gap: 15px;
   padding: 0 2px 14px;
 }
@@ -636,6 +792,7 @@ p {
 .map-actions {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 9px;
 }
 
@@ -645,7 +802,8 @@ p {
 }
 
 .map-actions select,
-.zoom-button {
+.zoom-button,
+.print-button {
   height: 34px;
   border: 1px solid #e1e7e2;
   border-radius: 6px;
@@ -668,7 +826,15 @@ p {
   transition: background 150ms ease, border-color 150ms ease;
 }
 
-.zoom-button:hover {
+.print-button {
+  padding: 0 10px;
+  color: #39775c;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.zoom-button:hover,
+.print-button:hover {
   border-color: #cbd9d0;
   background: #f9fbf9;
 }
@@ -692,6 +858,10 @@ p {
   border-radius: 9px;
   background: #eaf0eb;
   box-shadow: 0 5px 20px rgba(37, 58, 46, 0.04);
+}
+
+.print-heading {
+  display: none;
 }
 
 .map-status,
@@ -831,7 +1001,20 @@ p {
   }
 
   .model-section,
-  .statistics-section {
+  .statistics-section,
+  .firms-section {
+    grid-column: 1 / -1;
+  }
+
+  .firms-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .firms-refresh,
+  .firms-status,
+  .firms-disclaimer,
+  .firms-filter-note,
+  .firms-source-link {
     grid-column: 1 / -1;
   }
 
@@ -881,11 +1064,15 @@ p {
   }
 
   .map-toolbar {
+    flex-wrap: wrap;
     align-items: flex-start;
   }
 
   .map-actions {
-    gap: 6px;
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 7px;
   }
 
   .basemap-select-label {
@@ -893,10 +1080,117 @@ p {
   }
 
   .map-actions select {
-    min-width: 78px;
+    width: 100%;
+    min-width: 0;
+    height: 44px;
+    padding: 0 7px;
   }
 
-  .zoom-button {
-    padding: 0 8px;
+  .zoom-button,
+  .print-button {
+    min-width: 0;
+    height: 44px;
+    justify-content: center;
+    padding: 0 5px;
+    font-size: 9px;
+  }
+
+  .statistics-tabs button {
+    min-height: 44px;
+  }
+
+  .layer-row {
+    min-height: 56px;
+  }
+
+  .model-year-list .layer-row {
+    min-height: 48px;
+  }
+
+  .firms-field select,
+  .firms-refresh,
+  .statistics-export {
+    min-height: 44px;
+  }
+
+  .map-status {
+    right: 12px;
+    bottom: 14px;
+    left: 12px;
+    width: fit-content;
+    max-width: calc(100% - 24px);
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .coordinate-readout {
+    right: 12px;
+    bottom: 54px;
+  }
+}
+
+@media print {
+  @page {
+    size: landscape;
+    margin: 10mm;
+  }
+
+  body {
+    background: #fff;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .topbar,
+  .sidebar,
+  .map-toolbar,
+  .map-status,
+  .coordinate-readout,
+  .leaflet-control-zoom {
+    display: none !important;
+  }
+
+  .workspace {
+    display: block;
+    min-height: 0;
+  }
+
+  .map-area {
+    display: block;
+    min-height: 0;
+    padding: 0;
+  }
+
+  .print-heading {
+    display: flex;
+    justify-content: space-between;
+    margin-bottom: 8px;
+    color: #35423c;
+    font-size: 10pt;
+  }
+
+  .print-heading span {
+    color: #78827e;
+    font-size: 8pt;
+  }
+
+  #map {
+    height: calc(100vh - 45px);
+    min-height: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+  }
+
+  .leaflet-container,
+  .leaflet-tile {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .leaflet-control-attribution {
+    display: block !important;
+    font-size: 7px !important;
   }
 }

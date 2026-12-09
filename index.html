@@ -121,6 +121,17 @@
                 <option value="5">Últimos 5 días</option>
               </select>
             </label>
+            <label class="firms-field" for="firms-confidence">
+              Confianza
+              <select id="firms-confidence">
+                <option value="all" selected>Todos los niveles</option>
+                <option value="high">Alta</option>
+                <option value="nominal">Nominal</option>
+                <option value="low">Baja</option>
+                <option value="unknown">No disponible</option>
+              </select>
+            </label>
+            <p class="firms-filter-note">VIIRS usa L/N/H; MODIS: baja &lt;30, nominal 30-79, alta &gt;=80.</p>
             <button class="firms-refresh" id="firms-refresh" type="button" disabled>
               Actualizar ahora
             </button>
@@ -195,6 +206,10 @@
           <div class="section-title">
             <h2 id="statistics-heading">Área por severidad</h2>
           </div>
+          <div class="statistics-tabs" role="group" aria-label="Vista de estadísticas">
+            <button id="show-single-year" type="button" aria-pressed="true">Año seleccionado</button>
+            <button id="show-year-comparison" type="button" aria-pressed="false">Comparar años</button>
+          </div>
           <p class="chart-message" id="chart-message">Selecciona un distrito del mapa para ver el área por clase (ha).</p>
           <div class="chart-card" id="chart-card" hidden>
             <div class="chart-heading">
@@ -218,6 +233,21 @@
             </div>
             <p class="chart-note" id="chart-note" hidden></p>
           </div>
+          <div class="comparison-card" id="comparison-card" hidden>
+            <div class="chart-heading">
+              <strong id="comparison-district">Distrito</strong>
+              <span>Área por año (ha)</span>
+            </div>
+            <div class="year-comparison-bars" id="year-comparison-bars"></div>
+            <div class="comparison-table-wrap">
+              <table class="comparison-table" id="comparison-table"></table>
+            </div>
+            <p class="chart-note" id="comparison-note" hidden></p>
+            <p class="chart-message" id="comparison-message" aria-live="polite"></p>
+          </div>
+          <button class="statistics-export" id="export-statistics" type="button" disabled>
+            Exportar datos CSV
+          </button>
         </section>
 
         <div class="sidebar-footer">
@@ -245,7 +275,14 @@
               </svg>
               <span>Centrar</span>
             </button>
+            <button class="print-button" id="print-map" type="button" title="Imprimir mapa o guardarlo como PDF">
+              Imprimir / PDF
+            </button>
           </div>
+        </div>
+        <div class="print-heading">
+          <strong>Geovisor del departamento de Cusco</strong>
+          <span>Cartografía base y modelo de severidad activo</span>
         </div>
         <div id="map" role="application" aria-label="Mapa de Cusco. Usa las teclas de flecha para desplazarte y más o menos para acercar o alejar."></div>
         <div class="map-status" aria-live="polite">

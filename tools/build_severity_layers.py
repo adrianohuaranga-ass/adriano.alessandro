@@ -25,6 +25,7 @@ VALID_CLASSES = {
     "severidad moderada",
     "severidad alta",
 }
+STATISTICS_DIR = OUTPUT_DIR / "estadisticas"
 
 
 def normalize(value):
@@ -133,6 +134,72 @@ def prepare_feature(feature, year, district_names):
     }
 
 
+def build_statistics(year, features):
+    districts = {}
+    for feature in features:
+        properties = feature.get("properties") or {}
+        district_name = str(properties.get("DISTRITO") or "").strip()
+        district_key = normalize(district_name)
+        class_key = normalize(
+            properties.get("Class_name")
+            or properties.get("Clasificac")
+            or properties.get("Clase")
+            or properties.get("clase")
+            or ""
+        )
+        if not district_key:
+            raise ValueError(f"{year}: distrito ausente en el resumen de áreas.")
+        if class_key not in VALID_CLASSES:
+            raise ValueError(
+                f"{year}: clase de severidad desconocida: {class_key!r}"
+            )
+
+        try:
+            area = float(properties.get("Area") or 0)
+        except (TypeError, ValueError):
+            raise ValueError(
+                f"{year}: área no numérica para el distrito {district_name!r}."
+            )
+        if not math.isfinite(area):
+            raise ValueError(
+                f"{year}: área no finita para el distrito {district_name!r}."
+            )
+        if area <= 0:
+            continue
+
+        district = districts.setdefault(
+            district_key,
+            {
+                "name": district_name,
+                "areas": {class_name: 0.0 for class_name in sorted(VALID_CLASSES)},
+                "geometryFallback": False,
+            },
+        )
+        district["areas"][class_key] += area
+        district["geometryFallback"] |= properties.get("areaSource") == "geometry"
+
+    return {"year": year, "districts": districts}
+
+
+def write_year_statistics(year, features):
+    STATISTICS_DIR.mkdir(parents=True, exist_ok=True)
+    output_path = STATISTICS_DIR / f"{year}.json"
+    temporary_path = output_path.with_suffix(".json.tmp")
+    with temporary_path.open("w", encoding="utf-8", newline="\n") as output:
+        json.dump(
+            build_statistics(year, features),
+            output,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        )
+    temporary_path.replace(output_path)
+    print(
+        f"{year}: resumen por distrito -> {output_path.stat().st_size:,} bytes",
+        flush=True,
+    )
+
+
 def build_year(year, source_path, district_names):
     if not source_path.is_file():
         raise FileNotFoundError(f"No se encontró el GeoJSON de {year}: {source_path}")
@@ -199,6 +266,7 @@ def build_year(year, source_path, district_names):
         output.write("]}")
 
     temporary_path.replace(output_path)
+    write_year_statistics(year, features)
     print(
         f"{year}: {len(features)} features; "
         f"{geometry_area_count} áreas calculadas desde geometría; "
@@ -220,8 +288,27 @@ def main():
         action="store_true",
         help="Repair and simplify existing display copies instead of rereading source files.",
     )
+    parser.add_argument(
+        "--statistics-only",
+        action="store_true",
+        help="Generate lightweight year summaries from existing display GeoJSON files.",
+    )
     arguments = parser.parse_args()
     district_names = load_cusco_districts()
+    if arguments.statistics_only:
+        for year in arguments.years:
+            source_path = OUTPUT_DIR / f"{year}.geojson"
+            if not source_path.is_file():
+                raise FileNotFoundError(
+                    f"No se encontró el GeoJSON de {year}: {source_path}"
+                )
+            with source_path.open("rb") as source:
+                write_year_statistics(
+                    year,
+                    ijson.items(source, "features.item", use_float=True),
+                )
+        return
+
     source_files = (
         {year: OUTPUT_DIR / f"{year}.geojson" for year in SOURCE_FILES}
         if arguments.from_display_copies
