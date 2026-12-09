@@ -107,6 +107,9 @@ def prepare_feature(feature, year, district_names):
     if not source_geometry:
         raise ValueError(f"{year}: geometría ausente en {district}")
     geometry = make_valid(shape(source_geometry))
+    display_geometry = (
+        source_geometry if year == "2019" else geometry
+    )
 
     try:
         area = float(properties.get("Area") or 0)
@@ -130,7 +133,7 @@ def prepare_feature(feature, year, district_names):
     return {
         "type": "Feature",
         "properties": output_properties,
-        "geometry": geometry,
+        "geometry": display_geometry,
     }
 
 
@@ -221,8 +224,10 @@ def build_year(year, source_path, district_names):
         raise ValueError(f"No se encontraron polígonos de Cusco para {year}.")
 
     geometries = [feature["geometry"] for feature in features]
-    if coverage_is_valid(geometries):
-        simplified_geometries = coverage_simplify(
+    if year == "2019":
+        display_geometries = geometries
+    elif coverage_is_valid(geometries):
+        display_geometries = coverage_simplify(
             geometries,
             tolerance=SIMPLIFY_TOLERANCE,
             simplify_boundary=True,
@@ -233,7 +238,7 @@ def build_year(year, source_path, district_names):
             "se conservan las geometrías reparadas sin simplificación adicional.",
             flush=True,
         )
-        simplified_geometries = geometries
+        display_geometries = geometries
     geometry_area_count = sum(
         feature["properties"]["areaSource"] == "geometry" for feature in features
     )
@@ -249,11 +254,14 @@ def build_year(year, source_path, district_names):
         output.write(',"features":[')
 
         for index, (feature, geometry) in enumerate(
-            zip(features, simplified_geometries)
+            zip(features, display_geometries)
         ):
             if index:
                 output.write(",")
-            feature["geometry"] = round_geometry(geometry.__geo_interface__)
+            geometry_data = (
+                geometry if isinstance(geometry, dict) else geometry.__geo_interface__
+            )
+            feature["geometry"] = round_geometry(geometry_data)
             output.write(
                 json.dumps(
                     feature,
