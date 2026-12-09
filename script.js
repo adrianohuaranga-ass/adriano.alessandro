@@ -82,6 +82,7 @@ let firmsLayer;
 let firmsRequestController;
 let firmsRequestId = 0;
 let firmsRefreshTimer;
+let firmsLastRetrievedAt = 0;
 let selectedDistrict;
 let selectedDistrictLabel;
 let cuscoDistrictKeys = new Set();
@@ -523,14 +524,18 @@ async function loadFirmsHotspots() {
     firmsLayer = nextLayer.addTo(map);
     reorderOverlays();
 
-    const retrievedAt = new Date(data.metadata?.retrievedAt || Date.now());
+    const parsedRetrievedAt = Date.parse(data.metadata?.retrievedAt || "");
+    firmsLastRetrievedAt = Number.isFinite(parsedRetrievedAt)
+      ? parsedRetrievedAt
+      : Date.now();
+    const retrievedAt = new Date(firmsLastRetrievedAt);
     const formattedTime = new Intl.DateTimeFormat("es-PE", {
       dateStyle: "short",
       timeStyle: "short",
       timeZone: "UTC",
     }).format(retrievedAt);
     setFirmsStatus(
-      `${features.length} detecciones dentro de Cusco. Consulta: ${formattedTime} UTC; actualización automática cada 15 min.`,
+      `${features.length} detecciones dentro de Cusco. Consulta: ${formattedTime} UTC; actualización cada 15 min con la capa activa.`,
     );
     refreshStatus();
   } catch (error) {
@@ -636,6 +641,17 @@ firmsToggle.addEventListener("change", () => {
     setFirmsStatus("Activa la capa para consultar FIRMS.");
     reorderOverlays();
     refreshStatus();
+  }
+});
+
+document.addEventListener("visibilitychange", () => {
+  if (
+    document.visibilityState === "visible" &&
+    firmsToggle.checked &&
+    !firmsRequestController &&
+    Date.now() - firmsLastRetrievedAt >= firmsRefreshInterval
+  ) {
+    loadFirmsHotspots();
   }
 });
 

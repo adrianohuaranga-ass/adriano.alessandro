@@ -59,6 +59,7 @@ test("proxies FIRMS CSV as cached Cusco-bounds GeoJSON without exposing the key"
 
   assert.equal(firstResponse.status, 200);
   assert.equal(firstResponse.headers.get("Access-Control-Allow-Origin"), "http://localhost:8765");
+  assert.equal(firstResponse.headers.get("Cache-Control"), "public, max-age=600");
   assert.equal(firstData.features.length, 1);
   assert.deepEqual(firstData.features[0].geometry.coordinates, [-71.9, -13.5]);
   assert.equal(firstData.features[0].properties.frp, 12.5);

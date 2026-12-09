@@ -5,7 +5,7 @@ const ALLOWED_SOURCES = new Set([
   "VIIRS_SNPP_NRT",
 ]);
 const CUSCO_BOUNDS = "-73.974,-15.458,-70.345,-11.212";
-const CACHE_SECONDS = 900;
+const CACHE_SECONDS = 600;
 
 function allowedOrigins(env) {
   return String(env.ALLOWED_ORIGINS || "")

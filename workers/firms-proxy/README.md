@@ -3,7 +3,8 @@
 The static geovisor calls this Worker instead of contacting NASA with a key in
 the browser. The Worker only allows supported FIRMS near-real-time sensors,
 periods from 1 to 5 days, and the fixed Cusco bounding box. It caches each
-sensor/period response for 15 minutes.
+sensor/period response for 10 minutes, shorter than the map's 15-minute refresh
+interval so a scheduled refresh does not reuse an expiring cached response.
 
 ## Deploy to Cloudflare
 
@@ -51,3 +52,5 @@ FIRMS detections are satellite thermal anomalies, not confirmed fire
 perimeters. Near-real-time availability depends on satellite overpasses. The
 map filters the API's bounding-box response against the Cusco department
 geometry and refreshes the selected sensor every 15 minutes while enabled.
+Browsers may throttle background tabs, so the map also refreshes on return when
+its last retrieved data is at least 15 minutes old.
