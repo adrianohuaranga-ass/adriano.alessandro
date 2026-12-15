@@ -412,19 +412,19 @@ p {
 }
 
 .legend-swatch.unburned {
-  background: #98a49b;
+  background: #7a8c78;
 }
 
 .legend-swatch.low {
-  background: #d7bc5c;
+  background: #d7a91c;
 }
 
 .legend-swatch.moderate {
-  background: #e58b48;
+  background: #db6b24;
 }
 
 .legend-swatch.high {
-  background: #c85c54;
+  background: #ad3d32;
 }
 
 .legend-swatch.no-coverage {
@@ -440,28 +440,28 @@ p {
 }
 
 .susceptibility-swatch {
-  background: rgba(232, 169, 77, 0.5);
-  border-color: #a96d21;
+  background: rgba(219, 107, 36, 0.7);
+  border-color: #b8551c;
 }
 
 .legend-swatch.susceptibility-low {
-  background: #cfe8b2;
-  border: 1px solid #91ad72;
+  background: #7a8c78;
+  border: 1px solid #647663;
 }
 
 .legend-swatch.susceptibility-medium {
-  background: #f2cf72;
-  border: 1px solid #b3933e;
+  background: #d7a91c;
+  border: 1px solid #b28e14;
 }
 
 .legend-swatch.susceptibility-high {
-  background: #e9a94d;
-  border: 1px solid #ad762b;
+  background: #db6b24;
+  border: 1px solid #b8551c;
 }
 
 .legend-swatch.susceptibility-very-high {
-  background: #c95b3f;
-  border: 1px solid #8c3e2b;
+  background: #ad3d32;
+  border: 1px solid #8f3028;
 }
 
 .detail-card {

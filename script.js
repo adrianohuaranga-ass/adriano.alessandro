@@ -55,10 +55,10 @@ const firmsProxyUrl = String(
 ).replace(/\/+$/, "");
 const firmsRefreshInterval = 15 * 60 * 1000;
 const severityClasses = [
-  { key: "no quemado", label: "No quemado", color: "#98a49b" },
-  { key: "severidad baja", label: "Severidad baja", color: "#d7bc5c" },
-  { key: "severidad moderada", label: "Severidad moderada", color: "#e58b48" },
-  { key: "severidad alta", label: "Severidad alta", color: "#c85c54" },
+  { key: "no quemado", label: "No quemado", color: "#7a8c78" },
+  { key: "severidad baja", label: "Severidad baja", color: "#d7a91c" },
+  { key: "severidad moderada", label: "Severidad moderada", color: "#db6b24" },
+  { key: "severidad alta", label: "Severidad alta", color: "#ad3d32" },
 ];
 const hotspotIconSvg = `
   <svg viewBox="0 0 24 30" xmlns="http://www.w3.org/2000/svg" aria-hidden="true" focusable="false">
@@ -239,15 +239,15 @@ function pointInCusco(longitude, latitude) {
 function getSusceptibilityStyle(properties) {
   const level = normalizeText(properties.Nivel_SCP);
   if (level.includes("muy alta")) {
-    return { color: "#8c3e2b", fillColor: "#c95b3f" };
+    return { color: "#8f3028", fillColor: "#ad3d32" };
   }
   if (level.includes("alta")) {
-    return { color: "#ad762b", fillColor: "#e9a94d" };
+    return { color: "#b8551c", fillColor: "#db6b24" };
   }
   if (level.includes("media")) {
-    return { color: "#b3933e", fillColor: "#f2cf72" };
+    return { color: "#b28e14", fillColor: "#d7a91c" };
   }
-  return { color: "#91ad72", fillColor: "#cfe8b2" };
+  return { color: "#647663", fillColor: "#7a8c78" };
 }
 
 function getSeverityClass(properties) {
