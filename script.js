@@ -1304,6 +1304,23 @@ async function loadExposedLayer(key) {
         ["Provincia", properties.PROV],
         ["Fuente", properties.FUENTE],
       ],
+      filter: (properties) => {
+        if (properties.DEP !== "CUSCO") return false;
+        const category = String(properties.CATEGORIA || "").toUpperCase();
+        const type = String(properties.CAT_POBLAD || "")
+          .normalize("NFD")
+          .replace(/[\u0300-\u036f]/g, "")
+          .toUpperCase();
+        return (
+          category === "CAPITAL DE DISTRITO" ||
+          ["PUEBLO", "CIUDAD", "VILLA"].includes(type)
+        );
+      },
+      style: (properties) =>
+        String(properties.CATEGORIA || "").toUpperCase() ===
+        "CAPITAL DE DISTRITO"
+          ? { color: "#6f3a9c", radius: 6 }
+          : { color: "#9b5dc4", radius: 4 },
     },
     health: {
       path: "data/Elementos%20Expuestos/Centros%20de%20Salud.geojson",
@@ -1329,6 +1346,15 @@ async function loadExposedLayer(key) {
         ["Docentes", properties.tdocente],
         ["Fuente", properties.fuente],
       ],
+      filter: (properties) =>
+        properties.nombdep === "CUSCO" &&
+        Number(properties.talumno || 0) >= 100,
+      style: (properties) => {
+        const studentCount = Number(properties.talumno || 0);
+        if (studentCount >= 500) return { color: "#b96d16", radius: 6 };
+        if (studentCount >= 250) return { color: "#df8f1f", radius: 5 };
+        return { color: "#e9ad4a", radius: 4 };
+      },
     },
   };
 
@@ -1392,18 +1418,23 @@ async function loadExposedLayer(key) {
     const geojson = await fetchGeoJSON(config.path);
     const features = (geojson.features || []).filter((feature) => {
       const [longitude, latitude] = feature.geometry?.coordinates || [];
-      return pointInCusco(longitude, latitude);
+      if (!pointInCusco(longitude, latitude)) return false;
+      return config.filter ? config.filter(feature.properties || {}) : true;
     });
     const nextLayer = L.geoJSON({ type: "FeatureCollection", features }, {
-      pointToLayer: (feature, latlng) =>
-        L.circleMarker(latlng, {
-          radius: key === "settlements" ? 4 : 5,
+      pointToLayer: (feature, latlng) => {
+        const style = config.style
+          ? config.style(feature.properties || {})
+          : { color: config.color, radius: 5 };
+        return L.circleMarker(latlng, {
+          radius: style.radius,
           color: "#ffffff",
           weight: 1,
           opacity: 1,
-          fillColor: config.color,
+          fillColor: style.color,
           fillOpacity: 0.95,
-        }),
+        });
+      },
       onEachFeature: (feature, layer) => {
         const properties = feature.properties || {};
         layer.bindPopup(createExposedPopup(

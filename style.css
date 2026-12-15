@@ -502,6 +502,13 @@ p {
   box-shadow: none;
 }
 
+.exposed-filter-note {
+  margin-top: 10px;
+  color: #78837d;
+  font-size: 8px;
+  line-height: 1.5;
+}
+
 .detail-card {
   padding: 15px 14px 13px;
   border: 1px solid #e8ede9;
