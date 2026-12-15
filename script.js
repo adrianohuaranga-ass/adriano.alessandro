@@ -822,6 +822,36 @@ function createExposedPopup(title, properties, rows) {
   return popup;
 }
 
+function createExposedIcon(key, color, radius) {
+  const size = Math.max(24, radius * 5);
+  let symbol = "";
+  if (key === "settlements") {
+    symbol = `
+      <path d="M7 13.5 16 6l9 7.5v8.5h-6v-6h-6v6H7z" fill="${color}" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M10 22v-6h12v6" fill="#fff" opacity=".92"/>
+    `;
+  } else if (key === "health") {
+    symbol = `
+      <circle cx="16" cy="16" r="13" fill="${color}" stroke="#fff" stroke-width="2"/>
+      <path d="M12.5 7.5h7v5h5v7h-5v5h-7v-5h-5v-7h5z" fill="#fff"/>
+    `;
+  } else if (key === "schools") {
+    symbol = `
+      <circle cx="16" cy="16" r="13" fill="${color}" stroke="#fff" stroke-width="2"/>
+      <path d="M5 13 16 7l11 6-11 6z" fill="#fff"/>
+      <path d="M8.5 16.5v5c4.5 3 10.5 3 15 0v-5l-7.5 4z" fill="#fff"/>
+      <path d="M27 14v7" stroke="#fff" stroke-width="1.5" stroke-linecap="round"/>
+    `;
+  }
+  return L.divIcon({
+    className: "exposed-div-icon",
+    html: `<svg class="exposed-marker" viewBox="0 0 32 32" aria-hidden="true">${symbol}</svg>`,
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size],
+    popupAnchor: [0, -size],
+  });
+}
+
 function createHotspotPopup(properties) {
   const popup = document.createElement("div");
   popup.className = "firms-popup";
@@ -1006,7 +1036,13 @@ function reorderOverlays() {
   }
   for (const exposedLayer of [settlementsLayer, healthLayer, schoolsLayer]) {
     if (exposedLayer) {
-      exposedLayer.eachLayer((layer) => layer.bringToFront());
+      exposedLayer.eachLayer((layer) => {
+        if (typeof layer.setZIndexOffset === "function") {
+          layer.setZIndexOffset(500);
+        } else if (typeof layer.bringToFront === "function") {
+          layer.bringToFront();
+        }
+      });
     }
   }
   if (firmsLayer) {
@@ -1426,13 +1462,8 @@ async function loadExposedLayer(key) {
         const style = config.style
           ? config.style(feature.properties || {})
           : { color: config.color, radius: 5 };
-        return L.circleMarker(latlng, {
-          radius: style.radius,
-          color: "#ffffff",
-          weight: 1,
-          opacity: 1,
-          fillColor: style.color,
-          fillOpacity: 0.95,
+        return L.marker(latlng, {
+          icon: createExposedIcon(key, style.color, style.radius),
         });
       },
       onEachFeature: (feature, layer) => {

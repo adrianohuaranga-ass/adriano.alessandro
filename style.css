@@ -473,24 +473,26 @@ p {
 }
 
 .exposed-swatch {
-  width: 14px;
-  height: 14px;
-  flex: 0 0 14px;
-  border-radius: 50%;
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 0 1px rgba(58, 70, 62, 0.28);
+  width: 18px;
+  height: 18px;
+  flex: 0 0 18px;
+  display: grid;
+  place-items: center;
+  color: #6f3a9c;
+  filter: drop-shadow(0 1px 1px rgba(58, 70, 62, 0.28));
 }
 
-.settlements-swatch {
-  background: #6f3a9c;
+.exposed-swatch svg {
+  width: 18px;
+  height: 18px;
 }
 
 .health-swatch {
-  background: #dc3f54;
+  color: #dc3f54;
 }
 
 .schools-swatch {
-  background: #e89e24;
+  color: #e89e24;
 }
 
 .lakes-swatch {
@@ -507,6 +509,18 @@ p {
   color: #78837d;
   font-size: 8px;
   line-height: 1.5;
+}
+
+.exposed-div-icon {
+  border: 0;
+  background: transparent;
+  filter: drop-shadow(0 2px 2px rgba(44, 54, 48, 0.35));
+}
+
+.exposed-marker {
+  display: block;
+  width: 100%;
+  height: 100%;
 }
 
 .detail-card {
