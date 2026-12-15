@@ -247,6 +247,11 @@ p {
   background: rgba(233, 201, 135, 0.35);
 }
 
+.cusco-swatch {
+  border: 2px solid #000000;
+  background: transparent;
+}
+
 .hotspot-swatch {
   width: 18px;
   height: 22px;

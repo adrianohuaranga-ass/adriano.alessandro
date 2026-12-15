@@ -1248,11 +1248,10 @@ async function loadCusco() {
       .filter(Boolean);
     cuscoLayer = L.geoJSON(geojson, {
       style: {
-        color: "#39775c",
-        weight: 2,
-        opacity: 0.95,
-        fillColor: "#71a982",
-        fillOpacity: 0.3,
+        color: "#000000",
+        weight: 3,
+        opacity: 1,
+        fill: false,
       },
       onEachFeature: (feature, layer) => {
         const properties = feature.properties || {};
