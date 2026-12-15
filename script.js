@@ -143,15 +143,17 @@ function refreshStatus() {
     return;
   }
 
-  const activeState = severityState[activeSeverityYear];
-  if (activeState.error) {
+  const activeState = activeSeverityYear
+    ? severityState[activeSeverityYear]
+    : null;
+  if (activeState?.error) {
     setStatus(
       `No se pudo cargar el modelo de severidad ${activeSeverityYear}`,
       true,
     );
     return;
   }
-  if (!activeState.stats) {
+  if (activeState && !activeState.stats) {
     setStatus(`Cargando Modelo de Severidad ${activeSeverityYear}…`, false);
     return;
   }
@@ -344,8 +346,19 @@ function renderSeverityChart() {
   const chartMessage = document.getElementById("chart-message");
   const chartCard = document.getElementById("chart-card");
   exportStatisticsButton.disabled = true;
-  const state = severityState[activeSeverityYear];
-  document.getElementById("chart-year").textContent = activeSeverityYear;
+  const state = activeSeverityYear
+    ? severityState[activeSeverityYear]
+    : null;
+  document.getElementById("chart-year").textContent =
+    activeSeverityYear || "Sin año";
+
+  if (!state) {
+    chartCard.hidden = true;
+    chartMessage.hidden = false;
+    chartMessage.textContent =
+      "Activa un año del modelo de severidad para ver sus estadísticas.";
+    return;
+  }
 
   if (!selectedDistrict) {
     chartCard.hidden = true;
@@ -1090,7 +1103,29 @@ firmsConfidenceSelect.addEventListener("change", () => {
 
 for (const input of yearInputs) {
   input.addEventListener("change", () => {
-    if (input.checked) loadSeverityYear(input.value);
+    if (input.checked) {
+      for (const otherInput of yearInputs) {
+        if (otherInput !== input) otherInput.checked = false;
+      }
+      loadSeverityYear(input.value);
+      return;
+    }
+
+    if (input.value === activeSeverityYear) {
+      ++severityLoadId;
+      if (severityRequestController) {
+        severityRequestController.abort();
+        severityRequestController = null;
+      }
+      if (activeSeverityLayer) {
+        map.removeLayer(activeSeverityLayer);
+        activeSeverityLayer = null;
+      }
+      activeSeverityYear = null;
+      renderStatisticsView();
+      reorderOverlays();
+      refreshStatus();
+    }
   });
 }
 
