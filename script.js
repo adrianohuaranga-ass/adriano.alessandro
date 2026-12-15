@@ -31,6 +31,7 @@ const status = document.getElementById("map-status-text");
 const statusContainer = document.querySelector(".map-status");
 const cuscoToggle = document.getElementById("cusco-toggle");
 const districtsToggle = document.getElementById("districts-toggle");
+const susceptibilityToggle = document.getElementById("susceptibility-toggle");
 const firmsToggle = document.getElementById("firms-toggle");
 const firmsSourceSelect = document.getElementById("firms-source");
 const firmsDaysSelect = document.getElementById("firms-days");
@@ -96,6 +97,9 @@ let selectedDistrict;
 let selectedDistrictLabel;
 let cuscoDistrictKeys = new Set();
 const cuscoDistrictProperties = new Map();
+let susceptibilityLayer;
+let susceptibilityRequestController;
+let susceptibilityLoadId = 0;
 let resolveDistrictsReady;
 const districtsReady = new Promise((resolve) => {
   resolveDistrictsReady = resolve;
@@ -161,6 +165,9 @@ function refreshStatus() {
   if (firmsToggle.checked && firmsLayer) {
     visibleLayers.push("Focos FIRMS");
   }
+  if (susceptibilityToggle.checked && susceptibilityLayer) {
+    visibleLayers.push("Susceptibilidad");
+  }
   setStatus(
     visibleLayers.length > 0
       ? `Cartografía Base · ${visibleLayers.join(" + ")}`
@@ -225,6 +232,20 @@ function pointInCusco(longitude, latitude) {
     }
     return false;
   });
+}
+
+function getSusceptibilityStyle(properties) {
+  const level = normalizeText(properties.Nivel_SCP);
+  if (level.includes("muy alta")) {
+    return { color: "#8c3e2b", fillColor: "#c95b3f" };
+  }
+  if (level.includes("alta")) {
+    return { color: "#ad762b", fillColor: "#e9a94d" };
+  }
+  if (level.includes("media")) {
+    return { color: "#b3933e", fillColor: "#f2cf72" };
+  }
+  return { color: "#91ad72", fillColor: "#cfe8b2" };
 }
 
 function getSeverityClass(properties) {
@@ -738,6 +759,29 @@ function createPopup(properties, type) {
   return popup;
 }
 
+function createSusceptibilityPopup(properties) {
+  const popup = document.createElement("div");
+  popup.className = "firms-popup";
+  const title = document.createElement("strong");
+  title.textContent =
+    properties.Nivel_SCP || "Susceptibilidad a incendios";
+  popup.append(title);
+
+  const rows = [
+    ["Combustible", properties.Combustibl],
+    ["Vegetación", properties.Interpreta],
+    ["Radiación", properties.Nivel_Radi],
+    ["Zona", properties.Descripc_1],
+    ["Valor SCP", properties.Valor_SCP],
+  ];
+  for (const [label, value] of rows) {
+    const row = document.createElement("span");
+    row.textContent = `${label}: ${value ?? "No disponible"}`;
+    popup.append(row);
+  }
+  return popup;
+}
+
 function createHotspotPopup(properties) {
   const popup = document.createElement("div");
   popup.className = "firms-popup";
@@ -908,6 +952,9 @@ function reorderOverlays() {
   if (cuscoLayer) {
     cuscoLayer.eachLayer((layer) => layer.bringToBack());
   }
+  if (susceptibilityLayer) {
+    susceptibilityLayer.eachLayer((layer) => layer.bringToBack());
+  }
   if (districtsLayer) {
     districtsLayer.eachLayer((layer) => layer.bringToFront());
   }
@@ -977,6 +1024,24 @@ basemapSelect.addEventListener("change", () => {
   map.removeLayer(activeBaseMap);
   activeBaseMap = baseMaps[basemapSelect.value];
   activeBaseMap.addTo(map);
+});
+
+susceptibilityToggle.addEventListener("change", () => {
+  if (susceptibilityToggle.checked) {
+    loadSusceptibility();
+  } else {
+    susceptibilityLoadId += 1;
+    if (susceptibilityRequestController) {
+      susceptibilityRequestController.abort();
+      susceptibilityRequestController = null;
+    }
+    if (susceptibilityLayer) {
+      map.removeLayer(susceptibilityLayer);
+      susceptibilityLayer = null;
+    }
+    reorderOverlays();
+    refreshStatus();
+  }
 });
 
 firmsToggle.addEventListener("change", () => {
@@ -1130,6 +1195,67 @@ async function loadDistricts() {
     districtsToggle.disabled = true;
     layerLoadErrors.push("No se pudieron cargar los distritos");
     refreshStatus();
+  }
+}
+
+async function loadSusceptibility() {
+  const loadId = ++susceptibilityLoadId;
+  if (susceptibilityRequestController) {
+    susceptibilityRequestController.abort();
+  }
+  susceptibilityRequestController = new AbortController();
+  susceptibilityToggle.disabled = true;
+
+  try {
+    await districtsReady;
+    const geojson = await fetchGeoJSON(
+      "data/Susceptibilidad/Susceptibilidad_web.geojson",
+      susceptibilityRequestController.signal,
+    );
+    if (loadId !== susceptibilityLoadId || !susceptibilityToggle.checked) {
+      return;
+    }
+
+    const nextLayer = L.geoJSON(geojson, {
+      style: (feature) => {
+        const style = getSusceptibilityStyle(feature.properties || {});
+        return {
+          color: style.color,
+          weight: 0.35,
+          opacity: 0.65,
+          fillColor: style.fillColor,
+          fillOpacity: 0.7,
+        };
+      },
+      onEachFeature: (feature, layer) => {
+        layer.bindPopup(
+          createSusceptibilityPopup(feature.properties || {}),
+        );
+      },
+    });
+
+    if (loadId !== susceptibilityLoadId || !susceptibilityToggle.checked) {
+      return;
+    }
+    if (susceptibilityLayer) {
+      map.removeLayer(susceptibilityLayer);
+    }
+    susceptibilityLayer = nextLayer.addTo(map);
+    reorderOverlays();
+    refreshStatus();
+  } catch (error) {
+    if (error.name === "AbortError" || loadId !== susceptibilityLoadId) {
+      return;
+    }
+    console.error("Error al cargar la susceptibilidad:", error);
+    susceptibilityToggle.checked = false;
+    layerLoadErrors.push("No se pudo cargar la susceptibilidad");
+    refreshStatus();
+  } finally {
+    if (loadId === susceptibilityLoadId) {
+      susceptibilityToggle.disabled = false;
+      susceptibilityRequestController = null;
+    }
   }
 }
 

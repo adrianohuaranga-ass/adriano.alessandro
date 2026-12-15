@@ -432,6 +432,38 @@ p {
   border: 1px solid #c5c2b9;
 }
 
+.susceptibility-legend {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px 7px;
+  margin-top: 14px;
+}
+
+.susceptibility-swatch {
+  background: rgba(232, 169, 77, 0.5);
+  border-color: #a96d21;
+}
+
+.legend-swatch.susceptibility-low {
+  background: #cfe8b2;
+  border: 1px solid #91ad72;
+}
+
+.legend-swatch.susceptibility-medium {
+  background: #f2cf72;
+  border: 1px solid #b3933e;
+}
+
+.legend-swatch.susceptibility-high {
+  background: #e9a94d;
+  border: 1px solid #ad762b;
+}
+
+.legend-swatch.susceptibility-very-high {
+  background: #c95b3f;
+  border: 1px solid #8c3e2b;
+}
+
 .detail-card {
   padding: 15px 14px 13px;
   border: 1px solid #e8ede9;
