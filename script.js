@@ -823,7 +823,7 @@ function createExposedPopup(title, properties, rows) {
 }
 
 function createExposedIcon(key, color, radius) {
-  const size = Math.max(24, radius * 5);
+  const size = Math.max(18, radius * 3);
   let symbol = "";
   if (key === "settlements") {
     symbol = `
@@ -1356,7 +1356,7 @@ async function loadExposedLayer(key) {
         String(properties.CATEGORIA || "").toUpperCase() ===
         "CAPITAL DE DISTRITO"
           ? { color: "#6f3a9c", radius: 6 }
-          : { color: "#9b5dc4", radius: 4 },
+          : { color: "#9b5dc4", radius: 5 },
     },
     health: {
       path: "data/Elementos%20Expuestos/Centros%20de%20Salud.geojson",
@@ -1389,7 +1389,7 @@ async function loadExposedLayer(key) {
         const studentCount = Number(properties.talumno || 0);
         if (studentCount >= 500) return { color: "#b96d16", radius: 6 };
         if (studentCount >= 250) return { color: "#df8f1f", radius: 5 };
-        return { color: "#e9ad4a", radius: 4 };
+        return { color: "#e9ad4a", radius: 5 };
       },
     },
   };
