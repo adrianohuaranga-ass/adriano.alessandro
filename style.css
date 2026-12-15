@@ -464,6 +464,44 @@ p {
   border: 1px solid #8f3028;
 }
 
+.exposed-row {
+  min-height: 52px;
+}
+
+.exposed-row + .exposed-row {
+  margin-top: 6px;
+}
+
+.exposed-swatch {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 14px;
+  border-radius: 50%;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 1px rgba(58, 70, 62, 0.28);
+}
+
+.settlements-swatch {
+  background: #6f3a9c;
+}
+
+.health-swatch {
+  background: #dc3f54;
+}
+
+.schools-swatch {
+  background: #e89e24;
+}
+
+.lakes-swatch {
+  width: 16px;
+  height: 12px;
+  border-radius: 50%;
+  background: #48a9c5;
+  border: 1px solid #267b96;
+  box-shadow: none;
+}
+
 .detail-card {
   padding: 15px 14px 13px;
   border: 1px solid #e8ede9;

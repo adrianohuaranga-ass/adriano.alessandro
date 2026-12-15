@@ -32,6 +32,10 @@ const statusContainer = document.querySelector(".map-status");
 const cuscoToggle = document.getElementById("cusco-toggle");
 const districtsToggle = document.getElementById("districts-toggle");
 const susceptibilityToggle = document.getElementById("susceptibility-toggle");
+const settlementsToggle = document.getElementById("settlements-toggle");
+const healthToggle = document.getElementById("health-toggle");
+const schoolsToggle = document.getElementById("schools-toggle");
+const lakesToggle = document.getElementById("lakes-toggle");
 const firmsToggle = document.getElementById("firms-toggle");
 const firmsSourceSelect = document.getElementById("firms-source");
 const firmsDaysSelect = document.getElementById("firms-days");
@@ -100,6 +104,10 @@ const cuscoDistrictProperties = new Map();
 let susceptibilityLayer;
 let susceptibilityRequestController;
 let susceptibilityLoadId = 0;
+let settlementsLayer;
+let healthLayer;
+let schoolsLayer;
+let lakesLayer;
 let resolveDistrictsReady;
 const districtsReady = new Promise((resolve) => {
   resolveDistrictsReady = resolve;
@@ -170,6 +178,10 @@ function refreshStatus() {
   if (susceptibilityToggle.checked && susceptibilityLayer) {
     visibleLayers.push("Susceptibilidad");
   }
+  if (settlementsToggle.checked && settlementsLayer) visibleLayers.push("Centros poblados");
+  if (healthToggle.checked && healthLayer) visibleLayers.push("Centros de salud");
+  if (schoolsToggle.checked && schoolsLayer) visibleLayers.push("Instituciones educativas");
+  if (lakesToggle.checked && lakesLayer) visibleLayers.push("Lagos y lagunas");
   setStatus(
     visibleLayers.length > 0
       ? `Cartografía Base · ${visibleLayers.join(" + ")}`
@@ -795,6 +807,21 @@ function createSusceptibilityPopup(properties) {
   return popup;
 }
 
+function createExposedPopup(title, properties, rows) {
+  const popup = document.createElement("div");
+  popup.className = "firms-popup";
+  const heading = document.createElement("strong");
+  heading.textContent = title || "Elemento expuesto";
+  popup.append(heading);
+  for (const [label, value] of rows) {
+    if (value == null || value === "") continue;
+    const row = document.createElement("span");
+    row.textContent = `${label}: ${value}`;
+    popup.append(row);
+  }
+  return popup;
+}
+
 function createHotspotPopup(properties) {
   const popup = document.createElement("div");
   popup.className = "firms-popup";
@@ -968,11 +995,19 @@ function reorderOverlays() {
   if (susceptibilityLayer) {
     susceptibilityLayer.eachLayer((layer) => layer.bringToBack());
   }
+  if (lakesLayer) {
+    lakesLayer.eachLayer((layer) => layer.bringToBack());
+  }
   if (districtsLayer) {
     districtsLayer.eachLayer((layer) => layer.bringToFront());
   }
   if (activeSeverityLayer) {
     activeSeverityLayer.eachLayer((layer) => layer.bringToFront());
+  }
+  for (const exposedLayer of [settlementsLayer, healthLayer, schoolsLayer]) {
+    if (exposedLayer) {
+      exposedLayer.eachLayer((layer) => layer.bringToFront());
+    }
   }
   if (firmsLayer) {
     firmsLayer.eachLayer((layer) => layer.bringToFront());
@@ -1038,6 +1073,28 @@ basemapSelect.addEventListener("change", () => {
   activeBaseMap = baseMaps[basemapSelect.value];
   activeBaseMap.addTo(map);
 });
+
+function bindExposedToggle(toggle, key, loadLayer) {
+  toggle.addEventListener("change", () => {
+    if (toggle.checked) {
+      loadLayer();
+    } else {
+      const layers = {
+        settlements: ["settlements", () => settlementsLayer, (value) => { settlementsLayer = value; }],
+        health: ["health", () => healthLayer, (value) => { healthLayer = value; }],
+        schools: ["schools", () => schoolsLayer, (value) => { schoolsLayer = value; }],
+        lakes: ["lakes", () => lakesLayer, (value) => { lakesLayer = value; }],
+      };
+      const entry = layers[key];
+      if (!entry) return;
+      const layer = entry[1]();
+      if (layer) map.removeLayer(layer);
+      entry[2](null);
+      reorderOverlays();
+      refreshStatus();
+    }
+  });
+}
 
 susceptibilityToggle.addEventListener("change", () => {
   if (susceptibilityToggle.checked) {
@@ -1232,6 +1289,155 @@ async function loadDistricts() {
     refreshStatus();
   }
 }
+
+async function loadExposedLayer(key) {
+  await cuscoReady;
+  const configs = {
+    settlements: {
+      path: "data/Elementos%20Expuestos/Centros%20Poblados.geojson",
+      color: "#6f3a9c",
+      name: (properties) => properties.NOM_POBLAD || properties.N_BUSQDA || "Centro poblado",
+      rows: (properties) => [
+        ["Categoría", properties.CATEGORIA],
+        ["Tipo", properties.CAT_POBLAD],
+        ["Distrito", properties.DIST],
+        ["Provincia", properties.PROV],
+        ["Fuente", properties.FUENTE],
+      ],
+    },
+    health: {
+      path: "data/Elementos%20Expuestos/Centros%20de%20Salud.geojson",
+      color: "#dc3f54",
+      name: (properties) => properties.nombre_d || "Centro de salud",
+      rows: (properties) => [
+        ["Categoría", properties.categori],
+        ["Estado", properties.estabcon],
+        ["Distrito", properties.distrito],
+        ["Provincia", properties.provinci],
+        ["Fuente", properties.fuente_d],
+      ],
+    },
+    schools: {
+      path: "data/Elementos%20Expuestos/Instituciones%20Educativas.geojson",
+      color: "#e89e24",
+      name: (properties) => properties.cenedu || "Institución educativa",
+      rows: (properties) => [
+        ["Distrito", properties.nombdist],
+        ["Provincia", properties.nombprov],
+        ["Nivel", properties.id_nivel],
+        ["Alumnos", properties.talumno],
+        ["Docentes", properties.tdocente],
+        ["Fuente", properties.fuente],
+      ],
+    },
+  };
+
+  if (key === "lakes") {
+    try {
+      const geojson = await fetchGeoJSON(
+        "data/Elementos%20Expuestos/Lagos%20y%20Lagunas.geojson",
+      );
+      const features = (geojson.features || []).filter((feature) => {
+        const geometry = feature.geometry;
+        if (!geometry?.coordinates) return false;
+        const findPoint = (coordinates) => {
+          if (typeof coordinates[0] === "number") return coordinates;
+          for (const item of coordinates) {
+            const point = findPoint(item);
+            if (point) return point;
+          }
+          return null;
+        };
+        const point = findPoint(geometry.coordinates);
+        return point ? pointInCusco(point[0], point[1]) : false;
+      });
+      if (lakesLayer) map.removeLayer(lakesLayer);
+      lakesLayer = L.geoJSON({ type: "FeatureCollection", features }, {
+        style: {
+          color: "#267b96",
+          weight: 1,
+          opacity: 0.95,
+          fillColor: "#48a9c5",
+          fillOpacity: 0.7,
+        },
+        onEachFeature: (feature, layer) => {
+          const properties = feature.properties || {};
+          layer.bindPopup(createExposedPopup(
+            properties.NOMBRE || "Lago o laguna",
+            properties,
+            [
+              ["Tipo", properties.RASGO_PRIN],
+              ["Régimen", properties.RASGO_SECU],
+              ["Distrito", properties.DISTRITO],
+              ["Provincia", properties.PROVINCIA],
+              ["Cuenca", properties.CUENCA],
+              ["Altitud", properties.ALTITUD ? `${properties.ALTITUD} m s. n. m.` : null],
+            ],
+          ));
+        },
+      }).addTo(map);
+      reorderOverlays();
+      refreshStatus();
+    } catch (error) {
+      console.error("Error al cargar lagos y lagunas:", error);
+      lakesToggle.checked = false;
+      refreshStatus();
+    }
+    return;
+  }
+
+  const config = configs[key];
+  if (!config) return;
+  try {
+    const geojson = await fetchGeoJSON(config.path);
+    const features = (geojson.features || []).filter((feature) => {
+      const [longitude, latitude] = feature.geometry?.coordinates || [];
+      return pointInCusco(longitude, latitude);
+    });
+    const nextLayer = L.geoJSON({ type: "FeatureCollection", features }, {
+      pointToLayer: (feature, latlng) =>
+        L.circleMarker(latlng, {
+          radius: key === "settlements" ? 4 : 5,
+          color: "#ffffff",
+          weight: 1,
+          opacity: 1,
+          fillColor: config.color,
+          fillOpacity: 0.95,
+        }),
+      onEachFeature: (feature, layer) => {
+        const properties = feature.properties || {};
+        layer.bindPopup(createExposedPopup(
+          config.name(properties),
+          properties,
+          config.rows(properties),
+        ));
+      },
+    });
+    if (key === "settlements") {
+      if (settlementsLayer) map.removeLayer(settlementsLayer);
+      settlementsLayer = nextLayer.addTo(map);
+    } else if (key === "health") {
+      if (healthLayer) map.removeLayer(healthLayer);
+      healthLayer = nextLayer.addTo(map);
+    } else if (key === "schools") {
+      if (schoolsLayer) map.removeLayer(schoolsLayer);
+      schoolsLayer = nextLayer.addTo(map);
+    }
+    reorderOverlays();
+    refreshStatus();
+  } catch (error) {
+    console.error(`Error al cargar capa expuesta ${key}:`, error);
+    if (key === "settlements") settlementsToggle.checked = false;
+    if (key === "health") healthToggle.checked = false;
+    if (key === "schools") schoolsToggle.checked = false;
+    refreshStatus();
+  }
+}
+
+bindExposedToggle(settlementsToggle, "settlements", () => loadExposedLayer("settlements"));
+bindExposedToggle(healthToggle, "health", () => loadExposedLayer("health"));
+bindExposedToggle(schoolsToggle, "schools", () => loadExposedLayer("schools"));
+bindExposedToggle(lakesToggle, "lakes", () => loadExposedLayer("lakes"));
 
 async function loadSusceptibility() {
   const loadId = ++susceptibilityLoadId;
